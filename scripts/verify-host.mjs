@@ -25,8 +25,15 @@
  * Required: every float32 output sample bit-identical (sign of zero included); the take
  * (wet and dry, after it has wrapped the two-second ring) and the scope ring bit-identical;
  * every snapshot meter block equal except slot 10 (CPU load, a wall-clock measurement);
- * every pull reply identical; only the deliberate bad-type add refused, nothing dropped, posted == applied, and
- * every object the native side built either freed or still referenced.
+ * every pull reply identical; only the deliberate bad-type add refused, nothing dropped,
+ * posted == applied, and every object the native side built either freed or still referenced.
+ * The same binary's own unit battery (tests/test-host.cc with no arguments) runs first.
+ *
+ * Toolchains (BK_NATIVE_TOOLCHAIN, as for the parity batteries): host (gcc, all three
+ * builds; the default), mingw (a static Windows .exe under Wine, O2 only) and msvc (cl on
+ * Windows, O2 only). gcc and mingw-w64 are held to bit-identity. MSVC's libm already misses
+ * identity in eight DSP batteries, so under msvc samples and values may differ by up to
+ * TOL_MSVC, and every miss is listed; counts, ordering and accounting stay exact.
  *
  * Run: node scripts/verify-host.mjs
  */
@@ -121,15 +128,68 @@ const build = (label, cflags, bin) => {
   return ok(`${label}: builds clean (-Wall -Wextra, -Werror on the C++)`, r.status === 0, (r.stderr || "").split("\n").slice(0, 8).join("\n"));
 };
 
-console.log("build");
+// BK_NATIVE_TOOLCHAIN picks the native compiler, as for the parity batteries:
+//   host   gcc/g++ here: O2, ASan+UBSan and TSan builds (the default)
+//   mingw  a static Windows .exe from mingw-w64, run under Wine: O2 only
+//   msvc   MSVC cl on a Windows host with the MSVC environment loaded: O2 only
+const TOOLCHAIN = process.env.BK_NATIVE_TOOLCHAIN || "host";
+const wineEnv = { WINEDEBUG: process.env.WINEDEBUG || "-all", WINEPREFIX: process.env.WINEPREFIX || `${process.env.HOME}/.wine-bk` };
+const winPath = (p) => (p.startsWith("/") ? `Z:${p}` : p);
+const buildMingw = (label, bin) => {
+  const objDir = join(out, `obj-${label}`);
+  mkdirSync(objDir, { recursive: true });
+  const objs = [];
+  for (const f of DSP) {
+    const o = join(objDir, f.replace(/\.c$/, ".o"));
+    const r = spawnSync("x86_64-w64-mingw32-gcc", ["-std=c99", "-O2", inc, "-c", join(nat, "src/dsp", f), "-o", o], { encoding: "utf8" });
+    if (r.status !== 0) return ok(`${label}: ${f} compiles`, false, (r.stderr || "").split("\n").slice(0, 6).join("\n"));
+    objs.push(o);
+  }
+  const r = spawnSync(
+    "x86_64-w64-mingw32-g++",
+    ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", inc, join(nat, "tests/test-host.cc"), join(nat, "src/host.cc"), join(nat, "src/wav.cc"), ...objs, "-static", "-o", bin],
+    { encoding: "utf8" },
+  );
+  return ok(`${label}: builds clean (-Werror on the C++)`, r.status === 0, (r.stderr || "").split("\n").slice(0, 8).join("\n"));
+};
+const buildMsvc = (label, bin) => {
+  const objDir = join(out, `obj-${label}`);
+  mkdirSync(join(objDir, "c"), { recursive: true });
+  mkdirSync(join(objDir, "cc"), { recursive: true });
+  const I = `/I${join(nat, "include")}`;
+  let r = spawnSync("cl", ["/nologo", "/c", "/O2", "/std:c11", "/fp:precise", "/W3", "/D_CRT_SECURE_NO_WARNINGS", I, ...DSP.map((f) => join(nat, "src/dsp", f)), `/Fo${join(objDir, "c")}/`], {
+    encoding: "utf8",
+  });
+  if (r.status !== 0) return ok(`${label}: DSP compiles`, false, (r.stdout || "").split("\n").slice(-12).join("\n"));
+  const objs = DSP.map((f) => join(objDir, "c", f.replace(/\.c$/, ".obj")));
+  r = spawnSync(
+    "cl",
+    ["/nologo", "/O2", "/std:c++17", "/EHsc", "/fp:precise", "/W3", "/WX", "/D_CRT_SECURE_NO_WARNINGS", I, join(nat, "tests/test-host.cc"), join(nat, "src/host.cc"), join(nat, "src/wav.cc"), ...objs, `/Fo${join(objDir, "cc")}/`, `/Fe${bin}`],
+    { encoding: "utf8" },
+  );
+  return ok(`${label}: builds clean (/W3 /WX)`, r.status === 0, (r.stdout || "").split("\n").slice(-12).join("\n"));
+};
+
+console.log(`build (${TOOLCHAIN})`);
 const SAN = ["-O1", "-g", "-fsanitize=address,undefined", "-fsanitize=float-cast-overflow", "-fno-sanitize-recover=all"];
 const TSAN = ["-O1", "-g", "-fsanitize=thread"];
-const bins = { O2: join(out, "test-host-O2"), "asan-ubsan": join(out, "test-host-asan"), tsan: join(out, "test-host-tsan") };
-const built = {
-  O2: build("O2", ["-O2"], bins.O2),
-  "asan-ubsan": build("asan-ubsan", SAN, bins["asan-ubsan"]),
-  tsan: build("tsan", TSAN, bins.tsan),
-};
+let bins, built;
+if (TOOLCHAIN === "host") {
+  bins = { O2: join(out, "test-host-O2"), "asan-ubsan": join(out, "test-host-asan"), tsan: join(out, "test-host-tsan") };
+  built = {
+    O2: build("O2", ["-O2"], bins.O2),
+    "asan-ubsan": build("asan-ubsan", SAN, bins["asan-ubsan"]),
+    tsan: build("tsan", TSAN, bins.tsan),
+  };
+} else if (TOOLCHAIN === "mingw" || TOOLCHAIN === "msvc") {
+  const label = `${TOOLCHAIN}-O2`;
+  bins = { O2: join(out, `test-host-${label}.exe`) };
+  built = { O2: TOOLCHAIN === "mingw" ? buildMingw(label, bins.O2) : buildMsvc(label, bins.O2) };
+} else throw new Error(`BK_NATIVE_TOOLCHAIN: unknown toolchain "${TOOLCHAIN}" (host | mingw | msvc)`);
+const runNative = (bin, args, extraEnv) =>
+  TOOLCHAIN === "mingw"
+    ? spawnSync("wine", [bin, ...args.map(winPath)], { encoding: "utf8", env: { ...process.env, ...wineEnv, ...extraEnv }, maxBuffer: 1 << 24 })
+    : spawnSync(bin, args, { encoding: "utf8", env: { ...process.env, ...extraEnv }, maxBuffer: 1 << 24 });
 
 // ------------------------------------------------------------------ stimulus
 
@@ -646,6 +706,30 @@ const sameF32 = (a, b) => {
   }
   return { diff, first };
 };
+// Largest absolute difference; a length mismatch or a NaN on one side only is Infinity.
+const maxAbs = (a, b) => {
+  if (a.length !== b.length) return Infinity;
+  let m = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (Object.is(a[i], b[i])) continue;
+    const d = Math.abs(a[i] - b[i]);
+    m = Number.isNaN(d) ? Infinity : Math.max(m, d);
+  }
+  return m;
+};
+
+// Bit-identity is the bar for gcc and mingw-w64, where it is measured to hold. MSVC's libm
+// already misses identity in eight DSP batteries (brobeats-plan.md, 5b), so under msvc a
+// sample/value stream may differ by up to TOL_MSVC; the miss is reported, not failed.
+const EXACT = TOOLCHAIN !== "msvc";
+const TOL_MSVC = 1e-4;
+const identityMisses = [];
+const sameOrClose = (tag, what, diffCount, worst, detail) => {
+  if (EXACT) return ok(`${tag}: ${what} bit-identical to worklet-processor.js`, diffCount === 0, detail);
+  if (diffCount !== 0) identityMisses.push(`${tag}: ${what}: ${diffCount} differ, max |d| ${worst.toExponential(2)}`);
+  return ok(`${tag}: ${what} ${diffCount === 0 ? "bit-identical" : `within ${TOL_MSVC} (${diffCount} differ, max ${worst.toExponential(2)})`}`,
+    worst <= TOL_MSVC, detail);
+};
 
 const parseEvents = (text) => {
   const res = { P: [], M: [], R: [], S: null };
@@ -672,11 +756,7 @@ function runCase(label, bin, block, extraEnv = {}) {
   const evp = join(out, `events-${tag}.txt`);
   const recp = join(out, `rec-${tag}.bin`);
   const scp = join(out, `scope-${tag}.bin`);
-  const r = spawnSync(bin, ["replay", inPath, wav, schedPath, String(block), evp, recp, scp], {
-    encoding: "utf8",
-    env: { ...process.env, ...extraEnv },
-    maxBuffer: 1 << 24,
-  });
+  const r = runNative(bin, ["replay", inPath, wav, schedPath, String(block), evp, recp, scp], extraEnv);
   const text = (r.stdout || "") + (r.stderr || "");
   process.stdout.write(text.split("\n").map((l) => (l.trim() ? `    ${l}` : l)).join("\n"));
   if (!ok(`${tag}: native replay passes (no render allocation, clean exit)`, r.status === 0 && text.includes("replay: PASS"), `exit ${r.status}`))
@@ -697,7 +777,7 @@ function runCase(label, bin, block, extraEnv = {}) {
   ok(`${tag}: frame count`, nv.l.length === FRAMES);
   ok(`${tag}: output is not trivially silent`, nonzero > FRAMES / 2 && peak > 0.05, `peak ${peak}, ${nonzero} nonzero`);
   const dl = sameF32(nv.l, js.l), dr = sameF32(nv.r, js.r);
-  ok(`${tag}: every float32 output sample bit-identical to worklet-processor.js`, dl.diff + dr.diff === 0,
+  sameOrClose(tag, "every float32 output sample", dl.diff + dr.diff, Math.max(maxAbs(nv.l, js.l), maxAbs(nv.r, js.r)),
     `L ${dl.diff} differ (first ${dl.first}), R ${dr.diff} differ (first ${dr.first})`);
 
   // Control accounting.
@@ -711,12 +791,10 @@ function runCase(label, bin, block, extraEnv = {}) {
   ok(`${tag}: pull count`, ev.P.length === js.replies.length, `native ${ev.P.length}, js ${js.replies.length}`);
   for (let i = 0; i < Math.min(ev.P.length, js.replies.length); i++) {
     const a = ev.P[i], b = js.replies[i];
-    const same =
-      a.count === b.count &&
-      a.meta.every((x, k) => Object.is(x, b.meta[k])) &&
-      a.values.length === b.values.length &&
-      a.values.every((x, k) => Object.is(x, b.values[k]));
-    ok(`${tag}: pull ${i} identical (count ${a.count})`, same,
+    const shape = a.count === b.count && a.values.length === b.values.length;
+    const nDiff = a.meta.filter((x, k) => !Object.is(x, b.meta[k])).length + a.values.filter((x, k) => !Object.is(x, b.values[k])).length;
+    const worst = shape ? Math.max(maxAbs(a.meta, b.meta), maxAbs(a.values, b.values)) : Infinity;
+    sameOrClose(tag, `pull ${i} (count ${a.count})`, shape ? nDiff : Infinity, worst,
       `native count ${a.count} meta ${a.meta.join(",")}; js count ${b.count} meta ${b.meta.join(",")}`);
   }
 
@@ -741,14 +819,20 @@ function runCase(label, bin, block, extraEnv = {}) {
       if (rel > worst) (worst = rel), (worstAt = k);
     }
     ok(`${tag}: snapshot ${i} meters agree (${exact}/${METERS - 1} identical, worst ${worst.toExponential(2)} at [${worstAt}])`,
-      nan === 0 && worst <= 1e-12);
+      nan === 0 && worst <= (EXACT ? 1e-12 : TOL_MSVC));
+    if (!EXACT && exact !== METERS - 1) identityMisses.push(`${tag}: snapshot ${i}: ${METERS - 1 - exact} meters differ, worst rel ${worst.toExponential(2)}`);
   }
   // The last published block, as the worklet stored it (Float32), against the last native one.
   if (ev.M.length) {
     const a = ev.M[ev.M.length - 1];
     const bad = [];
-    for (let k = 0; k < METERS; k++) if (k !== 10 && bits(Math.fround(a[k])) !== bits(js.pub[k])) bad.push(k);
-    ok(`${tag}: final meter block, rounded to float32, equals the worklet's published block`, bad.length === 0,
+    let worst = 0;
+    for (let k = 0; k < METERS; k++)
+      if (k !== 10 && bits(Math.fround(a[k])) !== bits(js.pub[k])) {
+        bad.push(k);
+        worst = Math.max(worst, Math.abs(a[k] - js.pub[k]) / Math.max(1, Math.abs(js.pub[k])));
+      }
+    sameOrClose(tag, "final meter block (float32) vs the worklet's published block", bad.length, worst,
       `${bad.length} differ: ` + bad.slice(0, 8).map((k) => `[${k}] ${a[k]} vs ${js.pub[k]}`).join(", "));
   }
 
@@ -760,13 +844,16 @@ function runCase(label, bin, block, extraEnv = {}) {
     `native ${total}/${lost}/${got}, js ${js.rec.total}/${js.rec.lost}/${js.rec.got}`);
   ok(`${tag}: the take wrapped the ring`, total > got && got === Math.ceil(SR * 2));
   const dw = sameF32(f.subarray(0, got * 2), js.rec.wet), dd = sameF32(f.subarray(got * 2, got * 4), js.rec.dry);
-  ok(`${tag}: take bit-identical (wet and dry)`, dw.diff + dd.diff === 0, `wet ${dw.diff} (first ${dw.first}), dry ${dd.diff} (first ${dd.first})`);
+  sameOrClose(tag, "take (wet and dry)", dw.diff + dd.diff,
+    Math.max(maxAbs(f.subarray(0, got * 2), js.rec.wet), maxAbs(f.subarray(got * 2, got * 4), js.rec.dry)),
+    `wet ${dw.diff} (first ${dw.first}), dry ${dd.diff} (first ${dd.first})`);
   const sb = readFileSync(scp);
   const sw = sb.readDoubleLE(0);
   const sf = new Float32Array(sb.buffer.slice(sb.byteOffset + 8, sb.byteOffset + sb.length));
   const si = sameF32(sf.subarray(0, SCOPE), js.scope.in), so = sameF32(sf.subarray(SCOPE, SCOPE * 2), js.scope.out);
-  ok(`${tag}: scope write index and both rings bit-identical`, sw === js.scope.w && si.diff + so.diff === 0,
-    `w ${sw}/${js.scope.w}, in ${si.diff}, out ${so.diff}`);
+  ok(`${tag}: scope write index`, sw === js.scope.w, `w ${sw}/${js.scope.w}`);
+  sameOrClose(tag, "both scope rings", si.diff + so.diff,
+    Math.max(maxAbs(sf.subarray(0, SCOPE), js.scope.in), maxAbs(sf.subarray(SCOPE, SCOPE * 2), js.scope.out)), `in ${si.diff}, out ${so.diff}`);
 }
 
 // The schedule must exercise what it claims to, or agreement proves little.
@@ -792,14 +879,24 @@ function sanity(js) {
 }
 
 const BLOCKS = [128, 480, 1000];
-if (built.O2) for (const b of BLOCKS) runCase("O2", bins.O2, b);
-if (built["asan-ubsan"])
+const O2LABEL = TOOLCHAIN === "host" ? "O2" : `${TOOLCHAIN}-O2`;
+if (built.O2) {
+  // The unit battery first: the same binary's own 72 (71 without the glibc allocation counter) checks.
+  console.log(`\n${O2LABEL}: unit battery`);
+  const u = runNative(bins.O2, [], {});
+  const ut = (u.stdout || "") + (u.stderr || "");
+  const last = (u.stdout || "").trim().split("\n").pop() || "";
+  ok(`${O2LABEL}: test-host unit battery passes (${last})`, u.status === 0 && /0 failed/.test(last), ut.split("\n").filter((l) => l.includes("FAIL")).join("\n"));
+  for (const b of BLOCKS) runCase(O2LABEL, bins.O2, b);
+}
+if (built["asan-ubsan"] && bins["asan-ubsan"])
   runCase("asan-ubsan", bins["asan-ubsan"], 128, {
     ASAN_OPTIONS: "detect_leaks=1:halt_on_error=1",
     UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1",
   });
-if (built.tsan) runCase("tsan", bins.tsan, 480, { TSAN_OPTIONS: "halt_on_error=1" });
+if (built.tsan && bins.tsan) runCase("tsan", bins.tsan, 480, { TSAN_OPTIONS: "halt_on_error=1" });
 if (jsCache.has(128)) sanity(jsCache.get(128));
 
+if (identityMisses.length) console.log(`\nidentity misses (${TOOLCHAIN}, within tolerance unless failed above):\n  ${identityMisses.join("\n  ")}`);
 console.log(fails === 0 ? `\n${checks} checks, 0 failed — host: PASS` : `\n${checks} checks, ${fails} FAILED`);
 process.exit(fails === 0 ? 0 : 1);

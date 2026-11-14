@@ -120,7 +120,7 @@ struct Stim {
       const double nz = s / 4294967296.0 - 0.5;
       const size_t k = j % 9600;
       const double env = k < 2400 ? (2400.0 - k) / 2400.0 : 0.0;
-      const double tone = std::sin(2.0 * M_PI * 220.0 * static_cast<double>(j) / 48000.0);
+      const double tone = std::sin(2.0 * 3.14159265358979323846 * 220.0 * static_cast<double>(j) / 48000.0);
       l[j] = static_cast<float>((nz * 0.9 + tone * 0.4) * env + tone * 0.05);
       r[j] = static_cast<float>((nz * 0.5 - tone * 0.3) * env - tone * 0.04);
     }
@@ -227,7 +227,7 @@ static void testAllocationFree() {
   const unsigned long allocs = g_render_allocs - before;
   if (BK_COUNT_ALLOC) check(allocs == 0, "zero allocations inside 304 renders with messages in flight",
                             std::to_string(allocs) + " counted");
-  else std::printf("  --   allocation counter off (sanitizer build)\n");
+  else std::printf("  --   allocation counter off (sanitizer or non-glibc build)\n");
   const HostStats st = h->stats();
   check(st.messagesApplied == st.messagesPosted, "every posted message applied",
         num(st.messagesApplied) + "/" + num(st.messagesPosted));

@@ -9,7 +9,12 @@ name: Native core (Windows, MSVC)
 #      by scripts/parity-toolchain.mjs (identity misses reported, unexplained tolerance
 #      failures fail the job). The runner has no emscripten, so the wasm half is skipped.
 #   2. tests/test-device-io.cc (PCM conversion + duplex pump) built with cl and run.
-#   3. tools/brokodr-probe.exe built with cl and uploaded: the WASAPI probe to run on a real
+#   3. Host (src/host.cc, the addon's control/audio boundary): tests/test-host.cc built with
+#      cl and its unit battery run, then scripts/verify-host.mjs replays one schedule through
+#      it and through the real worklet-processor.js in Node. Accounting, ordering and pull
+#      shapes must match exactly; samples are bit-identical or within the gate's MSVC
+#      tolerance, with every identity miss listed.
+#   4. tools/brokodr-probe.exe built with cl and uploaded: the WASAPI probe to run on a real
 #      machine. The runner has no audio hardware, so the probe is only built here.
 
 on:
@@ -21,6 +26,8 @@ on:
       - "scripts/lib/parity-stream.mjs"
       - "scripts/parity-toolchain.mjs"
       - "scripts/verify-*-parity.mjs"
+      - "scripts/verify-host.mjs"
+      - "packages/web/src/web/audio/**"
       - "packages/web/public/dsp/**"
       - ".github/workflows/native-windows.yml"
 
@@ -87,6 +94,14 @@ jobs:
              -Fobuild/msvc/ -Febuild/msvc/test-device-io.exe
           build/msvc/test-device-io.exe
 
+      - name: Host (test-host unit battery + verify-host parity gate, native = MSVC)
+        shell: bash
+        env:
+          BK_NATIVE_TOOLCHAIN: msvc
+        run: |
+          set -o pipefail
+          node scripts/verify-host.mjs 2>&1 | tee verify-host-msvc.txt
+
       - name: Build brokodr-probe.exe
         shell: bash
         working-directory: packages/native
@@ -107,5 +122,6 @@ jobs:
           path: |
             packages/native/build/msvc/brokodr-probe.exe
             parity-msvc.txt
+            verify-host-msvc.txt
           if-no-files-found: warn
           retention-days: 30

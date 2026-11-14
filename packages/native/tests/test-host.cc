@@ -813,6 +813,21 @@ static int replay(int argc, char** argv) {
       std::fprintf(evOut, "\n");
     }
   }
+  // A snap stamped past the last block's start reads the meter block the final render
+  // published. Anything else left unconsumed is a schedule error.
+  for (; next < evs.size(); ++next) {
+    if (evs[next].kind != 8) {
+      std::fprintf(stderr, "event at frame %.17g (kind %d) is past the last block\n", evs[next].frame, evs[next].kind);
+      std::fclose(evOut);
+      return 1;
+    }
+    double m[BK_METER_FIELDS];
+    while (!h->readMeters(m)) {
+    }
+    std::fprintf(evOut, "M");
+    for (double v : m) std::fprintf(evOut, " %.17g", v);
+    std::fprintf(evOut, "\n");
+  }
   const HostStats st = h->stats();
   std::fprintf(evOut, "S %llu %llu %llu %llu %llu\n", static_cast<unsigned long long>(st.messagesPosted),
                static_cast<unsigned long long>(st.messagesApplied), static_cast<unsigned long long>(st.objectsFreed),

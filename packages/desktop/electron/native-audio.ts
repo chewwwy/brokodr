@@ -2,6 +2,7 @@ import { app, ipcMain, type WebContents } from "electron";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isAppFrame } from "./ipc";
 import type { NativeConfig, NativeDriver, NativeEdit, NativeEndpoint, NativeProbe, NativeStream } from "../../web/src/web/audio/native-protocol";
 
 interface Addon {
@@ -88,9 +89,7 @@ export function registerNativeAudio() {
   }
 
   ipcMain.handle("brokodr:audio", (event, kind: unknown, payload: unknown) => {
-    const frame = event.senderFrame;
-    check(owner && event.sender === owner && frame && frame === owner.mainFrame && new URL(frame.url).origin === origin,
-      "Native audio is restricted to the app's main frame");
+    check(isAppFrame(event, owner, origin), "Native audio is restricted to the app's main frame");
     if (kind === "probe") return load();
     const { driver } = load();
     check(addon && driver, "Native audio unavailable");
@@ -168,7 +167,7 @@ export function registerNativeAudio() {
         check(integer(p.scopeFrames, 0, 2048), "Invalid scope length");
         const meters = new Float64Array(192);
         const input = new Float32Array(p.scopeFrames), output = new Float32Array(p.scopeFrames);
-        return { meters: a.meters(meters) ? meters : null, input, output, scopeWritten: a.scope(input, output), status: a.status() };
+        return { meters: a.meters(meters) ? meters : null, input, output, scopeWriteIndex: a.scope(input, output), status: a.status() };
       }
       case "record": {
         check(integer(p.from, 0, Number.MAX_SAFE_INTEGER), "Invalid recording cursor");

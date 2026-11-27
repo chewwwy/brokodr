@@ -215,8 +215,9 @@ export class NativeBackend extends OpcodeControls implements EngineBackend {
   }
   readScope(out: ScopeFrame, frames: number) {
     const s = this.snapshot;
-    if (!s?.scopeWritten) return false;
+    if (!s) return false;
     const n = Math.min(frames, s.input.length, out.input.length, out.output.length);
+    if (n <= 0) return false;
     out.input.set(s.input.subarray(s.input.length - n));
     out.output.set(s.output.subarray(s.output.length - n));
     out.frames = n;

@@ -36,6 +36,7 @@ const WEB_DEV_URL = process.env.BROKODR_DEV_URL ?? process.env.WEBSITE_URL ?? "h
 const WEB_DIST = path.join(__dirname, "../web-dist");
 
 let win: BrowserWindow | null = null;
+let rendererOrigin = "";
 const getWindow = () => win;
 
 const deepLinks = createManagedDeepLinks({
@@ -179,7 +180,8 @@ async function createWindow() {
   });
 
   if (isDev) {
-    attachNativeAudio(win.webContents, WEB_DEV_URL);
+    rendererOrigin = new URL(WEB_DEV_URL).origin;
+    attachNativeAudio(win.webContents, rendererOrigin);
     await win.loadURL(WEB_DEV_URL).catch(() => {
       /* did-fail-load reports it */
     });
@@ -198,7 +200,8 @@ async function createWindow() {
   try {
     const origin = await startLocalServer(WEB_DIST);
     if (!win || win.isDestroyed()) return;
-    attachNativeAudio(win.webContents, origin);
+    rendererOrigin = origin;
+    attachNativeAudio(win.webContents, rendererOrigin);
     await win.loadURL(origin);
   } catch (err) {
     showFatal(`Could not start the local renderer server.\n\n${String(err)}`);
@@ -222,7 +225,7 @@ function showFatal(message: string) {
   win.show();
 }
 
-registerIpcHandlers(getWindow);
+registerIpcHandlers(getWindow, () => rendererOrigin);
 const attachNativeAudio = registerNativeAudio();
 
 app.on("window-all-closed", () => {

@@ -14,6 +14,7 @@ const test = async () => {
   assert(typeof ipc === 'function' && window.managedAuth, 'sandboxed preload and managed auth exposed');
   if (location.pathname === '/foreign') {
     await rejects(() => ipc('probe'), /restricted/);
+    await rejects(() => window.electronAPI.minimize(), /restricted/);
     return 'offline bridge, session replay, fallback and navigation isolation';
   }
   const probe = await ipc('probe');
@@ -45,7 +46,7 @@ const test = async () => {
   const info = await adapter.open();
   assert(info.nativeStream?.driver === 'offline' && info.sampleRate === 48000 && !info.nativeStream.open, 'deterministic offline stream completed');
   const meter = await ipc('snapshot', { session: 1, scopeFrames: 2048 });
-  assert(meter.meters instanceof Float64Array && meter.scopeWritten > 0 && meter.output.some(x => Math.abs(x) > 0.05), 'PCM reaches native mix and scope');
+  assert(meter.meters instanceof Float64Array && Number.isInteger(meter.scopeWriteIndex) && meter.output.some(x => Math.abs(x) > 0.05), 'PCM reaches native mix and scope');
   adapter.setRecording(false, false, false);
   const take = await adapter.takeRecording();
   assert(take?.wet.l.length === 4096 && take.lost === 0 && take.wet.l.some(x => Math.abs(x) > 0.05), 'offline recording tail and samples');

@@ -1,4 +1,4 @@
-import { ipcMain, dialog, Notification, shell, app, type BrowserWindow } from "electron";
+import { ipcMain, dialog, Notification, shell, app, type BrowserWindow, type IpcMainInvokeEvent, type WebContents } from "electron";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -8,24 +8,40 @@ import path from "node:path";
 // openExternal and onDeepLink come from @runablehq/managed-auth (wired in
 // preload.ts), not from here.
 
-export function registerIpcHandlers(getWindow: () => BrowserWindow | null) {
+export function isAppFrame(event: IpcMainInvokeEvent, owner: WebContents | null | undefined, origin: string) {
+  const frame = event.senderFrame;
+  if (!owner || !origin || event.sender !== owner || !frame || frame !== owner.mainFrame) return false;
+  try {
+    return new URL(frame.url).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
+export function registerIpcHandlers(getWindow: () => BrowserWindow | null, getOrigin: () => string) {
+  const handle = (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => {
+    ipcMain.handle(channel, (event, ...args) => {
+      if (!isAppFrame(event, getWindow()?.webContents, getOrigin())) throw new Error("Desktop IPC is restricted to the app's main frame");
+      return handler(event, ...args);
+    });
+  };
   // Dialog
-  ipcMain.handle("dialog:open", async (_, opts) => {
+  handle("dialog:open", async (_, opts) => {
     const result = await dialog.showOpenDialog(opts);
     return result.canceled ? [] : result.filePaths;
   });
 
-  ipcMain.handle("dialog:save", async (_, opts) => {
+  handle("dialog:save", async (_, opts) => {
     const result = await dialog.showSaveDialog(opts);
     return result.canceled ? null : result.filePath;
   });
 
   // File system
-  ipcMain.handle("fs:read", async (_, filePath: string) => {
+  handle("fs:read", async (_, filePath: string) => {
     return fs.readFile(filePath, "utf-8");
   });
 
-  ipcMain.handle("fs:write", async (_, filePath: string, data: string) => {
+  handle("fs:write", async (_, filePath: string, data: string) => {
     await fs.writeFile(filePath, data, "utf-8");
   });
 
@@ -35,7 +51,7 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null) {
    * The renderer hands over an ArrayBuffer; structured clone moves it across IPC without
    * base64, which matters when a five minute 24-bit stereo take is ~85 MB.
    */
-  ipcMain.handle("fs:writeBinary", async (_, filePath: string, data: ArrayBuffer) => {
+  handle("fs:writeBinary", async (_, filePath: string, data: ArrayBuffer) => {
     await fs.writeFile(filePath, Buffer.from(data));
     return filePath;
   });
@@ -46,19 +62,19 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null) {
    * one-shots of a few hundred kilobytes, and handing back an ArrayBuffer means the
    * renderer can decode straight into the voice with no AudioContext and no fetch().
    */
-  ipcMain.handle("fs:readBinary", async (_, filePath: string) => {
+  handle("fs:readBinary", async (_, filePath: string) => {
     const buf = await fs.readFile(filePath);
     // Slice to the exact view: Node pools small Buffers, so handing over `buf.buffer`
     // raw would ship the whole pool — other files' bytes included — across IPC.
     return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   });
 
-  ipcMain.handle("fs:delete", async (_, filePath: string) => {
+  handle("fs:delete", async (_, filePath: string) => {
     await fs.rm(filePath, { force: true });
   });
 
   /** Default place to drop recordings: the OS Music folder, created if missing. */
-  ipcMain.handle("fs:recordingsDir", async () => {
+  handle("fs:recordingsDir", async () => {
     const dir = path.join(app.getPath("music"), "Bro.Kodr");
     await fs.mkdir(dir, { recursive: true });
     return dir;
@@ -71,24 +87,24 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null) {
    * sounds. They should be visible, backed up with the rest of their music, and still
    * there after a reinstall, which is not true of anything in a profile directory.
    */
-  ipcMain.handle("fs:samplesDir", async () => {
+  handle("fs:samplesDir", async () => {
     const dir = path.join(app.getPath("music"), "Bro.Kodr", "Samples");
     await fs.mkdir(dir, { recursive: true });
     return dir;
   });
 
-  ipcMain.handle("shell:showItemInFolder", (_, filePath: string) => {
+  handle("shell:showItemInFolder", (_, filePath: string) => {
     shell.showItemInFolder(filePath);
   });
 
   // Notifications
-  ipcMain.handle("notification:show", (_, title: string, body: string) => {
+  handle("notification:show", (_, title: string, body: string) => {
     new Notification({ title, body }).show();
   });
 
   // Window controls
-  ipcMain.handle("window:minimize", () => getWindow()?.minimize());
-  ipcMain.handle("window:maximize", () => {
+  handle("window:minimize", () => getWindow()?.minimize());
+  handle("window:maximize", () => {
     const win = getWindow();
     if (win?.isMaximized()) {
       win.unmaximize();
@@ -96,5 +112,5 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null) {
       win?.maximize();
     }
   });
-  ipcMain.handle("window:close", () => getWindow()?.close());
+  handle("window:close", () => getWindow()?.close());
 }

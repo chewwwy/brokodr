@@ -29,7 +29,7 @@ export interface NativeRequests {
   prepare: [NativeConfig, { session: number; sampleRate: number; recordFrames: number }];
   edit: [{ session: number; edits: NativeEdit[] }, undefined];
   open: [{ session: number }, NativeStream];
-  snapshot: [{ session: number; scopeFrames: number }, { meters: Float64Array | null; input: Float32Array; output: Float32Array; scopeWritten: number; status: NativeStream }];
+  snapshot: [{ session: number; scopeFrames: number }, { meters: Float64Array | null; input: Float32Array; output: Float32Array; scopeWriteIndex: number; status: NativeStream }];
   record: [{ session: number; from: number }, { frames: number; from: number; total: number; lost: number; wet: Float32Array; dry: Float32Array }];
   pullBegin: [{ session: number; args: [number, number, number, number, number, number] }, boolean];
   pullPoll: [{ session: number }, { count: number; values: Float64Array | null; meta: Float64Array } | null];

@@ -230,7 +230,7 @@ static void testAllocationFree() {
   else std::printf("  --   allocation counter off (sanitizer or non-glibc build)\n");
   const HostStats st = h->stats();
   check(st.messagesApplied == st.messagesPosted, "every posted message applied",
-        num(st.messagesApplied) + "/" + num(st.messagesPosted));
+        std::to_string(st.messagesApplied) + "/" + std::to_string(st.messagesPosted));
   double peak = 0;
   for (size_t i = 0; i < pos; i++) peak = std::max(peak, static_cast<double>(std::fabs(ol[i])));
   check(peak > 0.01 && std::isfinite(peak), "the engine produced finite, non-silent output", num(peak));
@@ -307,7 +307,7 @@ static void testSweep() {
   for (int i = 0; i < 26; i++) addFx(*h, BK_TARGET_PAD, 3, BK_FX_GATE, 50 + i);
   st = step();
   check(st.liveObjects == BK_CHAIN_MAX_SLOTS && st.objectsFreed == 5, "26 adds on a 24-slot pad chain: the 2 rejected are freed",
-        num(st.liveObjects) + " live, " + num(st.objectsFreed) + " freed");
+        std::to_string(st.liveObjects) + " live, " + num(st.objectsFreed) + " freed");
   h->post(call(Verb::PadClear, 0, 3));
   st = step();
   check(st.liveObjects == 0 && st.objectsFreed == 29, "padclear frees the pad chain");
@@ -324,7 +324,7 @@ static void testSweep() {
   h->postPadLoad(99, 0, data.data(), 2400, 48000);
   st = step();
   check(st.liveObjects == 3 && st.objectsFreed == 31, "layer 7 clamps to layer 3 (kept); a load on pad 99 is refused and freed",
-        num(st.liveObjects) + " live, " + num(st.objectsFreed) + " freed");
+        std::to_string(st.liveObjects) + " live, " + num(st.objectsFreed) + " freed");
   h->post(call(Verb::PadClear, 0, 0));
   st = step();
   check(st.liveObjects == 0 && st.objectsFreed == 34, "padclear frees the layers");
@@ -575,7 +575,7 @@ static void testSeqlock() {
   stop = true;
   audio.join();
   check(good > 100 && bad == 0, "every snapshot is one render's (recording, frames % 128, monotonic)",
-        num(good) + " good, " + num(bad) + " bad, " + num(torn) + " retried out");
+        std::to_string(good) + " good, " + std::to_string(bad) + " bad, " + std::to_string(torn) + " retried out");
 }
 
 static void testStress() {
@@ -665,9 +665,9 @@ static void testStress() {
   }
   for (int t = 0; t < BK_LOOP_TRACKS; t++) refs += e->looper.tracks[t].chain.n_slots;
   check(st.messagesApplied == st.messagesPosted, "every accepted message applied",
-        num(st.messagesApplied) + "/" + num(st.messagesPosted) + " (" + num(refused) + " refused, " + num(iter) + " ops)");
-  check(st.liveObjects == refs, "live objects == what the engine references", num(st.liveObjects) + " vs " + num(refs));
-  check(st.renders > 100 && pulls > 0, "the audio thread ran and pulls completed", num(st.renders) + " renders, " + num(pulls) + " pulls");
+        std::to_string(st.messagesApplied) + "/" + std::to_string(st.messagesPosted) + " (" + std::to_string(refused) + " refused, " + num(iter) + " ops)");
+  check(st.liveObjects == refs, "live objects == what the engine references", std::to_string(st.liveObjects) + " vs " + std::to_string(refs));
+  check(st.renders > 100 && pulls > 0, "the audio thread ran and pulls completed", std::to_string(st.renders) + " renders, " + std::to_string(pulls) + " pulls");
 }
 
 // ------------------------------------------------------------------ replay

@@ -15,7 +15,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -297,6 +297,15 @@ const status = bk.status();
 ok("status(): the offline run is finished (not open), 480-frame blocks", status.open === false && status.blockFrames === BLOCK, JSON.stringify(status));
 bk.close();
 ok("close(): then create() at another rate works", bk.create({ sampleRate: 44100 }).ok === true);
+const mismatchDir = mkdtempSync(join(out, "rate-mismatch-"));
+try {
+  const output = join(mismatchDir, "must-not-exist.wav");
+  const r = bk.open({ driver: "offline", offlineInput: inPath, offlineOutput: output });
+  ok("mismatched WAV rate is rejected before rendering or opening an output file",
+    !r.ok && /48000 Hz.*44100 Hz/.test(r.error) && bk.stats().frames === 0 && !existsSync(output), JSON.stringify(r));
+} finally {
+  rmSync(mismatchDir, { recursive: true, force: true });
+}
 ok("open() of a driver not compiled in: ok false with why", (() => {
   const r = bk.open({ driver: "wasapi-exclusive" });
   return r.ok === false && /Windows/.test(r.error);

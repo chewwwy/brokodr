@@ -71,10 +71,15 @@ class OfflineDevice final : public Device {
     } else if (!readWav(inPath_, input, error)) {
       return false;
     }
+    if (input.sampleRate != cfg.sampleRate) {
+      error = "WAV runs at " + std::to_string(input.sampleRate) + " Hz, engine at " +
+              std::to_string(cfg.sampleRate) + " Hz: create the engine at the WAV rate";
+      return false;
+    }
 
     const size_t frames = input.frames();
     AudioBuffer output;
-    output.sampleRate = input.sampleRate ? input.sampleRate : cfg.sampleRate;
+    output.sampleRate = cfg.sampleRate;
     output.resize(frames, true);
 
     // Fixed scratch, allocated ONCE before the loop. The loop body must stay

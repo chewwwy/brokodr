@@ -84,6 +84,7 @@ packages/mobile/scripts/*
 !scripts/verify-*.ts
 !scripts/verify-*.sh
 !scripts/measure-*.mjs
+!scripts/smoke-addon-electron.cjs
 
 # Code generators ship for the same reason: their output is committed, and the
 # only thing keeping that output honest is CI re-running the generator with

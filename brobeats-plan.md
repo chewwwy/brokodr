@@ -2423,10 +2423,9 @@ gated, and the composed engine passes the null-driver run. 5b is unblocked.
   run it: no Windows, no audio device, no way to confirm a callback ever fires or measure
   what latency it actually achieves. Expect a genuine round of "it builds, it crashes on
   your box, I fix it blind" iteration.
-- **The N-API addon binding** for Electron 30 (`node-addon-api` + `cmake-js`). Normally
-  MSVC; mingw is plausible but off the beaten path, and if it fights back the honest
-  answer is a Windows CI runner — `.github/workflows/windows-build.yml` already exists and
-  is the natural place to add an MSVC build job.
+- **The N-API addon binding** for Electron 30 uses the raw C API (`node_api.h`,
+  N-API 8), with no npm wrapper dependency. The Windows build and Electron smoke test
+  belong in the native MSVC CI job; the Linux build exercises the offline driver.
 - **ASIO** — **deferred by your call, not dropped.** It needs the Steinberg SDK, which is
   licence-gated and cannot be redistributed or committed, so it has to be a separate
   opt-in build target with you downloading it and accepting the licence. WASAPI exclusive
@@ -2547,16 +2546,34 @@ hardware.**
   MSVC's fft and spectral are bit-identical, while mingw's are not. That is consistent
   with, but does not prove, the x87-trig hypothesis about mingw. Device I/O is PASS
   under `cl`.
-- **N-API binding (started, uncommitted).** `include/brokodr/host.h` declares `Host`, the
-  control-thread/audio-thread boundary the addon will wrap:
+- **Host (`5f7af9e`).** `include/brokodr/host.h` declares the addon's
+  control-thread/audio-thread boundary:
   - a typed `Call` mailbox, with each message fenced by the command ring's write index
     (`CommandRing::drainUntil`);
   - an audio-thread mark-and-sweep that returns effects and buffers the engine no longer
     references, for freeing on the control thread;
-  - meters behind a seqlock, plus scope and recording rings;
+  - a fence-free meter seqlock, scope and recording rings; `recClaim_` coordinates the
+    recording reader with the render writer;
   - non-blocking pulls for visuals, loop peaks (scanned in slices), voice captures and
     the chain;
-  - `render()` chunks callbacks longer than `maxBlock`.
+  - `render()` chunks callbacks longer than `maxBlock` without allocating, locking,
+    logging or throwing. The port adds `bk_effect_param_count`, makes `chain.h` usable
+    from C++ with `extern "C"`, and sends `paramNames` in PADFX/LOOPFX adds so knob ops
+    after an add reach those effects.
+- **Host parity gate (`fa63670`, `6df8804`).** Replays one schedule through the real
+  worklet and native Host. A meter snapshot after the last block starts reads the
+  final render; any other trailing event is an error. Linux: 160/160, including the
+  sanitizer variants. mingw/Wine: 100/100, bit-identical at blocks 128/480/1000.
+  MSVC CI run 43550318898 failed on C4244 in test counter formatting, before parity
+  ran. The local fix (`b3473a1`) passed Linux; MSVC is not yet verified. The Windows
+  gate reports every non-identical value and allows up to 1e-4 absolute error for
+  numeric output only, not accounting, shape or ordering.
+- **N-API addon (`123455f`, `a727e97`).** Owns one Host and at most one device; tears
+  down the stream before freeing the Host. Desktop should create the Host at the
+  endpoint's reported rate. The addon refuses a negotiated mismatch; offline WAV
+  input at a different rate is refused before rendering or writing output. Linux
+  offline parity and API checks: 45/45. Electron 30.5.1 loaded the addon and rendered
+  257 silent frames at 44100 Hz across three blocks, including a one-frame tail.
 - **First run on the UMC1820 (2026-10-13, MSVC probe from ede5a36).** The run took
   `--in UMC --out UMC --mic 2`, in shared mode and then with exclusive requested, at 128
   frames, twice. **These are the first real-hardware numbers.**
@@ -2588,18 +2605,17 @@ hardware.**
     48000. The engine is rate-agnostic.
 - **Known weak spot.** If `WasapiDevice::open` times out on a wedged driver, the
   `thread_.join()` may hang.
-- **Regression:** all 33 `verify-*.mjs`, including the new `verify-device-io`, pass.
+- **Regression:** 35 scripts. The Wine/device-I/O gate failed once in the full run
+  and passed on standalone rerun; all other scripts passed in the full run.
 
 **Next:**
-1. You re-run the probe from 57393fc at 44100: check whether IAudioClient3 grants a small
-   shared period and whether exclusive opens. Then measure with `--loopback`, test under
-   `--fx heavy`, and check the input level on input 2.
-2. `src/host.cc`, plus `tests/test-host.cc` with three gates: op-stream parity against
-   JS, zero allocation in `render()` with messages in flight, and TSan on the mailbox and
-   seqlock.
-3. The addon (`node-addon-api` + `cmake-js`, MSVC, Electron 30), with a node smoke test
-   on Linux.
-4. Desktop wiring: the device panel shows the true mode and latency.
+1. Restore GitHub write access (push rejected the existing credential) and verify the
+   corrected Host gate on MSVC. Build the addon for Windows and run the Electron 30
+   offline smoke test there; no physical device is needed.
+2. Wire addon lifecycle and controls through desktop IPC; keep device-panel reporting
+   tied to the granted mode, period and latency, with estimates labelled as such.
+3. When the UMC1820 is available, rerun the probe at 44100 Hz: check the shared period,
+   exclusive open or fallback, loopback round trip, input-2 level and heavy-FX stability.
 
 **5c — VST3 plugin. Added 2026-10-01, your call.** It is a third target built from the
 same C core. The `.exe` stays the product, and the VST3 is the same rack loaded inside a

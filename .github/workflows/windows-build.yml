@@ -6,13 +6,22 @@ name: Windows installer
 # code-signed one not at all), which is why this exists: the sandbox this repo was
 # built in is Linux, so the .exe step has to happen here.
 #
-# Run it from the Actions tab (workflow_dispatch) or by pushing a v* tag.
+# Runs on desktop/native-audio changes, version tags, or manual dispatch.
 
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags:
       - "v*"
+    paths:
+      - .github/workflows/windows-build.yml
+      - packages/desktop/**
+      - packages/native/**
+      - packages/web/src/web/audio/**
+      - scripts/native-ipc-renderer.mjs
+      - scripts/verify-native-ipc.mjs
+      - scripts/smoke-addon-electron.cjs
 
 jobs:
   windows:

@@ -7,7 +7,8 @@ if ($LASTEXITCODE -ne 0 -or $electron -notmatch '^30\.\d+\.\d+$') { throw 'Could
 $dest = "$root/packages/native/build/electron-addon"
 Push-Location $PSScriptRoot
 try {
-  & npx.cmd --yes --package=node-gyp@11.5.0 node-gyp rebuild --arch=x64 "--target=$electron" --dist-url=https://electronjs.org/headers
+  # 12.1.0 recognizes Visual Studio 2026 as well as VS 2022.
+  & npx.cmd --yes --package=node-gyp@12.1.0 node-gyp rebuild --arch=x64 "--target=$electron" --dist-url=https://electronjs.org/headers
   if ($LASTEXITCODE -ne 0) { throw 'Electron addon build failed' }
   New-Item -ItemType Directory -Path $dest -Force | Out-Null
   Copy-Item build/Release/brokodr.node "$dest/brokodr.node" -Force

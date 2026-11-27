@@ -45,6 +45,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node -e "require(require.resolve('electron/install.js', { paths: ['./packages/desktop'] }))"
 
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Build native addon against Electron headers
         run: ./packages/native/addon/build-electron-win.ps1
 

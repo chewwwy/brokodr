@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createManagedDeepLinks } from "@runablehq/managed-auth/desktop/main";
 import { registerIpcHandlers } from "./ipc";
+import { registerNativeAudio } from "./native-audio";
 
 // Fully editable Electron main process — own the window, lifecycle, menus, tray,
 // and IPC (starter handlers in ./ipc.ts). One platform call is enforced by
@@ -154,9 +155,10 @@ async function createWindow() {
     title: "Bro.Kodr",
     show: false,
     webPreferences: {
-      preload: path.join(__dirname, "preload.mjs"),
+      preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       // Audio glitches when the renderer is throttled in the background — a voice
       // processor must keep running while you use another window.
       backgroundThrottling: false,
@@ -177,6 +179,7 @@ async function createWindow() {
   });
 
   if (isDev) {
+    attachNativeAudio(win.webContents, WEB_DEV_URL);
     await win.loadURL(WEB_DEV_URL).catch(() => {
       /* did-fail-load reports it */
     });
@@ -194,6 +197,8 @@ async function createWindow() {
 
   try {
     const origin = await startLocalServer(WEB_DIST);
+    if (!win || win.isDestroyed()) return;
+    attachNativeAudio(win.webContents, origin);
     await win.loadURL(origin);
   } catch (err) {
     showFatal(`Could not start the local renderer server.\n\n${String(err)}`);
@@ -218,6 +223,7 @@ function showFatal(message: string) {
 }
 
 registerIpcHandlers(getWindow);
+const attachNativeAudio = registerNativeAudio();
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {

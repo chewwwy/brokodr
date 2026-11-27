@@ -25,7 +25,6 @@ import {
   createMeters,
   type AddSlotSpec,
   type DeviceList,
-  type EngineBackend,
   type EngineInfo,
   type EngineMeters,
   type EngineStatus,
@@ -66,7 +65,7 @@ import {
   synthParamsFor,
   type VoiceProfile,
 } from "./kit";
-import { isNativeAvailable, NativeBackend, NATIVE_UNAVAILABLE_REASON } from "./native-backend";
+import { NativeBackend, WORKLET_NOTE } from "./native-backend";
 import { getSample, newSampleId, putSample } from "./sample-store";
 import {
   trainVoiceProfile,
@@ -105,6 +104,11 @@ export interface DeviceSettings {
   echoCancellation: boolean;
   noiseSuppression: boolean;
   autoGainControl: boolean;
+  nativeInputId: string;
+  nativeOutputId: string;
+  nativeInputChannelL: number;
+  nativeInputChannelR: number;
+  exclusive: boolean;
 }
 
 export interface ChainSnapshot {
@@ -188,6 +192,7 @@ export interface ClientSnapshot {
   settings: DeviceSettings;
   backendName: string;
   nativeAvailable: boolean;
+  nativeSelected: boolean;
   nativeNote: string;
   activePresetId: string | null;
   dirty: boolean;
@@ -245,12 +250,24 @@ const DEFAULT_SETTINGS: DeviceSettings = {
   echoCancellation: false,
   noiseSuppression: false,
   autoGainControl: false,
+  nativeInputId: "default",
+  nativeOutputId: "default",
+  nativeInputChannelL: 0,
+  nativeInputChannelR: 1,
+  exclusive: false,
 };
 
 export class EngineClient {
-  private backend: EngineBackend;
+  private backend: NativeBackend | WorkletBackend;
   private worklet: WorkletBackend;
   private native: NativeBackend | null = null;
+  private nativeReady: Promise<void>;
+  private action: Promise<void> = Promise.resolve();
+  private generation = 0;
+  private disposed = false;
+  private audition: AudioContext | null = null;
+  private fileBytes: ArrayBuffer | null = null;
+  private fileTicket = 0;
 
   private listeners = new Set<() => void>();
   private snap: ClientSnapshot;
@@ -266,16 +283,10 @@ export class EngineClient {
 
   constructor() {
     this.worklet = new WorkletBackend();
-    if (isNativeAvailable()) {
-      this.native = new NativeBackend();
-      this.backend = this.native.available ? this.native : this.worklet;
-    } else {
-      this.backend = this.worklet;
-    }
-
+    this.backend = this.worklet;
     this.worklet.onStatus((status, error) => {
-      this.snap = { ...this.snap, status, error, info: this.worklet.info() };
-      this.emit();
+      if (this.disposed || this.backend !== this.worklet) return;
+      this.update({ status, error, info: this.worklet.info() });
     });
 
     this.snap = {
@@ -287,8 +298,9 @@ export class EngineClient {
       devices: { inputs: [], outputs: [], labelsAvailable: false },
       settings: loadSettings(),
       backendName: this.backend.name,
-      nativeAvailable: this.native?.available ?? false,
-      nativeNote: NATIVE_UNAVAILABLE_REASON,
+      nativeAvailable: false,
+      nativeSelected: false,
+      nativeNote: WORKLET_NOTE,
       activePresetId: null,
       dirty: false,
       fileState: { ...DEFAULT_FILE_STATE },
@@ -311,6 +323,7 @@ export class EngineClient {
     // Warm the generator now so the grid can show the stock kit before the engine is
     // started. Buffers only reach the audio thread once there is an engine to take them.
     void this.initKit();
+    this.nativeReady = this.probeNative();
   }
 
   // ------------------------------------------------------------ react glue
@@ -339,45 +352,151 @@ export class EngineClient {
 
   // -------------------------------------------------------------- lifecycle
 
+  private async probeNative() {
+    const bridge = typeof window === "undefined" ? undefined : window.electronAPI?.nativeAudio;
+    if (!bridge) return;
+    try {
+      const probe = await bridge("probe", undefined);
+      if (this.disposed) return;
+      if (!probe.driver) { this.update({ nativeNote: probe.reason }); return; }
+      if (!Object.keys(EFFECTS).every(type => probe.effectTypes.includes(type))) throw new Error("Native effect registry does not match this build");
+      this.native = new NativeBackend(bridge, probe, error => {
+        if (this.backend !== this.native || this.disposed) return;
+        const generation = this.generation;
+        void this.serialize(async () => {
+          if (this.generation !== generation || !this.native || this.backend !== this.native || this.native.status() === "idle") return;
+          this.fallback(error);
+          await this.native.stop();
+          await this.engage(false);
+        }).catch(() => {});
+      });
+      this.backend = this.native;
+      this.update({ nativeAvailable: true, nativeSelected: true, backendName: this.native.name,
+        nativeNote: probe.driver === "offline" ? "Offline test driver; no hardware stream." : "Experimental WASAPI available. Shared mode is the default." });
+    } catch (error) {
+      if (!this.disposed) this.update({ nativeNote: `AudioWorklet: ${String(error)}` });
+    }
+  }
+
   async refreshDevices(): Promise<DeviceList> {
-    const devices = await this.backend.enumerateDevices();
-    this.update({ devices });
-    return devices;
+    await this.nativeReady;
+    const backend = this.backend;
+    try {
+      const devices = await backend.enumerateDevices();
+      if (backend === this.backend && !this.disposed) this.update({ devices });
+      return devices;
+    } catch (error) {
+      if (backend === this.backend && !this.disposed) this.update({ nativeNote: `Could not enumerate devices: ${String(error)}` });
+      return this.snap.devices;
+    }
   }
 
   async requestPermission(): Promise<boolean> {
+    await this.nativeReady;
     const ok = await this.backend.requestPermission();
     if (ok) await this.refreshDevices();
     return ok;
   }
 
-  private startOptions(): StartOptions {
+  private startOptions(native: boolean): StartOptions {
     const s = this.snap.settings;
     return {
-      inputDeviceId: s.inputDeviceId,
-      outputDeviceId: s.outputDeviceId,
+      inputDeviceId: native ? s.nativeInputId : s.inputDeviceId,
+      outputDeviceId: native ? s.nativeOutputId : s.outputDeviceId,
       sampleRate: s.sampleRate,
       bufferFrames: s.bufferFrames,
       echoCancellation: s.echoCancellation,
       noiseSuppression: s.noiseSuppression,
       autoGainControl: s.autoGainControl,
+      exclusive: s.exclusive,
+      inputChannelL: s.nativeInputChannelL,
+      inputChannelR: s.nativeInputChannelR,
     };
   }
 
-  async start(): Promise<void> {
-    const info = await this.backend.start(this.startOptions());
-    // Replay the mirrored state onto the fresh engine, in one message.
-    this.pushChain();
-    this.pushIo();
-    void this.pushKit();
-    this.pushLoops();
-    this.update({ info, status: this.backend.status(), error: null, backendName: this.backend.name });
-    await this.refreshDevices();
+  private serialize(fn: () => Promise<void>) {
+    const next = this.action.then(async () => {
+      await this.nativeReady;
+      if (!this.disposed) await fn();
+    });
+    this.action = next.catch(() => {});
+    return next;
   }
 
-  async stop(): Promise<void> {
-    await this.backend.stop();
-    this.update({ status: "idle", info: null });
+  private fallback(error: unknown) {
+    this.backend = this.worklet;
+    this.update({ nativeSelected: false, backendName: this.worklet.name, nativeNote: `Switched to AudioWorklet: ${error instanceof Error ? error.message : String(error)}` });
+  }
+
+  private async engage(preferNative: boolean): Promise<void> {
+    const generation = ++this.generation;
+    if (this.audition) { const audition = this.audition; this.audition = null; await audition.close(); }
+    this.update({ status: "starting", info: null, error: null });
+    try {
+      const native = preferNative ? this.native : null;
+      let info: EngineInfo;
+      if (native) {
+        try {
+          await this.worklet.stop();
+          this.backend = native;
+          this.update({ status: "starting", nativeSelected: true, backendName: native.name });
+          await native.prepare(this.startOptions(true));
+          if (this.disposed) { await native.stop(); return; }
+          await this.restoreSession(native.preparedRate(), generation);
+          if (this.disposed) { await native.stop(); return; }
+          info = await native.open();
+        } catch (error) {
+          await native.stop();
+          if (this.disposed) return;
+          this.fallback(error);
+          return this.engage(false);
+        }
+      } else {
+        this.backend = this.worklet;
+        // start() is idempotent only while the existing graph is retained; a settings
+        // change needs the old graph closed before the new device can open.
+        await this.worklet.stop();
+        info = await this.worklet.start(this.startOptions(false));
+        if (this.disposed) { await this.worklet.stop(); return; }
+        await this.restoreSession(info.sampleRate, generation);
+      }
+      if (this.disposed) { await this.backend.stop(); return; }
+      this.update({ info, status: this.backend.status(), error: null, backendName: this.backend.name });
+      await this.refreshDevices();
+    } catch (error) {
+      await this.backend.stop().catch(() => {});
+      if (!this.disposed) this.update({ status: "error", error: error instanceof Error ? error.message : String(error), info: null });
+      throw error;
+    }
+  }
+
+  private async restoreSession(rate: number, generation: number) {
+    const backend = this.backend;
+    this.pushChain();
+    this.pushIo();
+    await this.pushKit(rate, generation);
+    if (generation !== this.generation || this.disposed) return;
+    this.pushLoops();
+    const file = this.snap.fileState;
+    if (this.fileBytes && file.file) {
+      const ticket = this.fileTicket;
+      const decoded = await backend.loadFile(this.fileBytes);
+      if (decoded && ticket === this.fileTicket) {
+        this.updateFile({ file: { ...file.file, ...decoded, duration: decoded.frames / decoded.sampleRate }, playing: false });
+        this.restoreFileControls();
+      }
+    }
+  }
+
+  start(): Promise<void> { return this.serialize(() => this.engage(this.snap.nativeSelected)); }
+
+  stop(): Promise<void> {
+    return this.serialize(async () => {
+      ++this.generation;
+      await this.backend.stop();
+      if (this.audition) { const audition = this.audition; this.audition = null; await audition.close(); }
+      this.update({ status: "idle", info: null, error: null });
+    });
   }
 
   async toggle(): Promise<void> {
@@ -386,19 +505,13 @@ export class EngineClient {
   }
 
   /** Apply new device/latency settings. Restarts the audio graph, keeps the chain. */
-  async applySettings(patch: Partial<DeviceSettings>): Promise<void> {
-    const settings = { ...this.snap.settings, ...patch };
-    saveSettings(settings);
-    this.update({ settings });
-    if (this.snap.status === "running") {
-      const info = await this.backend.restart(this.startOptions());
-      this.pushChain();
-      this.pushIo();
-      // Synth pads are rendered at the engine's rate, so a rate change re-renders them.
-      void this.pushKit();
-      this.pushLoops();
-      this.update({ info, status: this.backend.status() });
-    }
+  applySettings(patch: Partial<DeviceSettings>): Promise<void> {
+    return this.serialize(async () => {
+      const settings = { ...this.snap.settings, ...patch };
+      saveSettings(settings);
+      this.update({ settings });
+      if (this.snap.status === "running") await this.engage(this.snap.nativeSelected);
+    });
   }
 
   private pushChain() {
@@ -588,7 +701,8 @@ export class EngineClient {
    * lived in memory come back empty — the pad keeps its name so the user can see what to
    * re-drop.
    */
-  private async pushKit(): Promise<void> {
+  private async pushKit(sr = this.sampleRate(), generation = this.generation): Promise<void> {
+    const backend = this.backend;
     const kit = this.snap.kit;
     this.backend.setDrumParam("gain", kit.gain);
     this.backend.setDrumParam("mute", kit.mute ? 1 : 0);
@@ -597,8 +711,8 @@ export class EngineClient {
     this.pushVoice();
 
     await loadDrumSynth();
-    const sr = this.sampleRate();
     for (const pad of kit.pads) {
+      if (this.disposed || generation !== this.generation || backend !== this.backend) return;
       for (const key in pad.params) {
         this.backend.setPadParam(pad.index, key as PadKey, pad.params[key]);
       }
@@ -620,7 +734,7 @@ export class EngineClient {
       // the worklet, because there was no node to post it to. Now it is on disk (or in
       // IndexedDB) by then, so ENGAGE picks it up like any other.
       else if (pad.source.kind === "sample" && pad.source.sampleId) {
-        await this.restorePadSample(pad.index);
+        await this.restorePadSample(pad.index, generation);
       }
     }
   }
@@ -656,12 +770,13 @@ export class EngineClient {
    * when the sample is gone — the pad then keeps its name and stays silent, which is the
    * same place a kit from before the store existed lands.
    */
-  private async restorePadSample(index: number): Promise<boolean> {
+  private async restorePadSample(index: number, generation = this.generation): Promise<boolean> {
     const pad = this.snap.kit.pads[index];
     const id = pad?.source.sampleId;
     if (!pad || pad.source.kind !== "sample" || !id) return false;
     const stored = await getSample(id);
-    if (!stored || stored.data.length === 0) return false;
+    if (!stored || stored.data.length === 0 || this.disposed || generation !== this.generation ||
+      this.snap.kit.pads[index]?.source.sampleId !== id) return false;
     this.backend.loadPadSample(index, 0, stored.data, stored.meta.sampleRate);
     // Straight into the snapshot rather than through updatePad: this is restoring what
     // the document already says, so it must not mark anything dirty or rewrite the kit.
@@ -810,9 +925,11 @@ export class EngineClient {
    */
   async loadPadFile(index: number, file: File, layer = 0): Promise<string | null> {
     try {
-      const ctx = this.backend.context();
-      if (!ctx) return "Start the engine before loading a sample";
+      if (this.snap.status !== "running") return "Start the engine before loading a sample";
+      const generation = this.generation;
+      const ctx = this.backend.context() ?? new OfflineAudioContext(1, 1, this.sampleRate());
       const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+      if (generation !== this.generation || this.disposed) return "Audio engine changed while decoding the sample";
       const frames = buf.length;
       const mono = new Float32Array(frames);
       const chans = Math.max(1, buf.numberOfChannels);
@@ -1503,10 +1620,14 @@ export class EngineClient {
    * recorder's WAV/MP3 export for free — no second signal path to keep in sync.
    */
   async loadAudioBytes(data: ArrayBuffer, name: string) {
+    const ticket = ++this.fileTicket;
+    const generation = this.generation;
     this.updateFile({ loading: true, error: null });
     try {
-      if (!this.backend.context()) throw new Error("Start the engine before loading a file");
-      const res = await this.worklet.loadFile(data);
+      if (this.snap.status !== "running") throw new Error("Start the engine before loading a file");
+      const res = await this.backend.loadFile(data);
+      if (ticket !== this.fileTicket || this.disposed) return;
+      if (generation !== this.generation) throw new Error("Audio engine changed while decoding the file");
       if (!res) throw new Error("Decoder unavailable");
       const loaded: LoadedFile = {
         name,
@@ -1515,6 +1636,7 @@ export class EngineClient {
         duration: res.frames / res.sampleRate,
         peaks: res.peaks,
       };
+      this.fileBytes = data.slice(0);
       this.updateFile({
         file: loaded,
         loading: false,
@@ -1523,27 +1645,32 @@ export class EngineClient {
         loopIn: 0,
         loopOut: 1,
       });
-      // Re-assert transport state: the engine resets the player on load.
-      const f = this.snap.fileState;
-      this.worklet.setFile(FILE_FIELD.LOOP, f.loop ? 1 : 0);
-      this.worklet.setFile(FILE_FIELD.LOOP_IN, 0);
-      this.worklet.setFile(FILE_FIELD.LOOP_OUT, 1);
-      this.worklet.setFile(FILE_FIELD.SPEED, f.speed);
-      this.worklet.setFile(FILE_FIELD.PITCH, f.pitch);
-      this.worklet.setFile(FILE_FIELD.GAIN, f.gain);
-      this.worklet.setFile(FILE_FIELD.ROUTE, f.route);
+      this.restoreFileControls();
     } catch (e) {
-      this.updateFile({ loading: false, error: e instanceof Error ? e.message : String(e) });
+      if (ticket === this.fileTicket && !this.disposed) this.updateFile({ loading: false, error: e instanceof Error ? e.message : String(e) });
     }
   }
 
+  private restoreFileControls() {
+    const f = this.snap.fileState;
+    this.pushFile(FILE_FIELD.LOOP, +f.loop);
+    this.pushFile(FILE_FIELD.LOOP_IN, f.loopIn);
+    this.pushFile(FILE_FIELD.LOOP_OUT, f.loopOut);
+    this.pushFile(FILE_FIELD.SPEED, f.speed);
+    this.pushFile(FILE_FIELD.PITCH, f.pitch);
+    this.pushFile(FILE_FIELD.GAIN, f.gain);
+    this.pushFile(FILE_FIELD.ROUTE, f.route);
+  }
+
   unloadFile() {
-    this.worklet.clearFile();
+    this.fileTicket++;
+    this.fileBytes = null;
+    this.backend.clearFile();
     this.updateFile({ ...DEFAULT_FILE_STATE, route: this.snap.fileState.route });
   }
 
   private pushFile(field: FileField, value: number) {
-    this.worklet.setFile(field, value);
+    this.backend.setFile(field, value);
   }
 
   private updateFile(patch: Partial<FileState>) {
@@ -1620,8 +1747,10 @@ export class EngineClient {
     this.backend.setRecording(recording, paused, reset);
   }
 
-  takeRecording() {
-    return this.backend === this.worklet ? this.worklet.takeRecording() : null;
+  async takeRecording() {
+    const backend = this.backend;
+    try { return await backend.takeRecording(); }
+    catch { return null; }
   }
 
   recordedFrames(): number {
@@ -1629,7 +1758,11 @@ export class EngineClient {
   }
 
   audioContext(): AudioContext | null {
-    return this.backend.context();
+    if (this.backend === this.worklet) return this.worklet.context();
+    // Audition is a separate, on-demand Chromium output, never a live microphone or
+    // processing context. It uses the system default, not the native endpoint.
+    if (this.snap.status !== "running" || this.snap.info?.nativeStream?.driver !== "wasapi-shared") return null;
+    try { return this.audition ??= new AudioContext(); } catch { return null; }
   }
 
   sampleRate(): number {
@@ -1637,7 +1770,11 @@ export class EngineClient {
   }
 
   dispose() {
-    this.backend.dispose();
+    this.disposed = true;
+    this.generation++;
+    this.worklet.dispose();
+    this.native?.dispose();
+    if (this.audition) void this.audition.close().catch(() => {});
   }
 }
 

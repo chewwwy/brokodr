@@ -52,6 +52,8 @@ export function RecorderPanel() {
   const { status, activePresetId } = useEngineState();
   const [takes, setTakes] = useState<Take[]>([]);
   const [recording, setRecording] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const finishingRef = useRef(false);
   const [paused, setPaused] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [opts, setOpts] = useState<ExportOptions>(DEFAULT_EXPORT);
@@ -82,11 +84,17 @@ export function RecorderPanel() {
     setPaused(next);
   };
 
-  const stop = useCallback(() => {
+  const stop = useCallback(async () => {
+    if (finishingRef.current) return;
+    finishingRef.current = true;
+    setFinishing(true);
     client.setRecording(false, false, false);
     setRecording(false);
     setPaused(false);
-    const cap = client.takeRecording();
+    const rate = client.sampleRate() || 48000;
+    const cap = await client.takeRecording();
+    finishingRef.current = false;
+    setFinishing(false);
     if (!cap || !cap.wet.l.length) {
       setNote("Nothing was captured. Shared memory may be unavailable in this context.");
       return;
@@ -95,7 +103,7 @@ export function RecorderPanel() {
       id: `take-${Date.now().toString(36)}`,
       name: nextTakeName(),
       createdAt: Date.now(),
-      sampleRate: client.sampleRate() || 48000,
+      sampleRate: rate,
       frames: cap.wet.l.length,
       wet: cap.wet,
       dry: cap.dry,
@@ -103,10 +111,10 @@ export function RecorderPanel() {
     };
     setTakes((t) => [take, ...t]);
     setSelected(take.id);
-    setNote(null);
+    setNote("lost" in cap && cap.lost ? `Recording gap: ${cap.lost} frames lost.` : null);
   }, [client, activePresetId]);
 
-  const toggleRecord = () => (recording ? stop() : start());
+  const toggleRecord = () => { if (!finishingRef.current) void (recording ? stop() : start()); };
 
   useHotkeys({
     " ": (e) => {
@@ -206,6 +214,7 @@ export function RecorderPanel() {
           data-armed={recording}
           data-paused={paused}
           onClick={toggleRecord}
+          disabled={finishing}
           title="Start or stop recording (Space)"
           aria-label={recording ? "Stop recording" : "Start recording"}
         />
@@ -214,7 +223,7 @@ export function RecorderPanel() {
             className="vk-title"
             style={{ color: recording ? "var(--vk-red)" : "var(--vk-text-mid)", fontSize: 10 }}
           >
-            {recording ? (paused ? "PAUSED" : "RECORDING") : "READY"}
+            {finishing ? "FINISHING" : recording ? (paused ? "PAUSED" : "RECORDING") : "READY"}
           </span>
           <span className="vk-label" style={{ color: "var(--vk-text-dim)" }}>
             {recording ? "click to stop" : "space bar"}

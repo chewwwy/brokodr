@@ -81,6 +81,7 @@ packages/mobile/scripts/*
 # ships. Anything else dropped into scripts/ stays local by default, which is the only
 # part of the original intent worth keeping.
 !scripts/verify-*.mjs
+!scripts/native-ipc-renderer.mjs
 !scripts/verify-*.ts
 !scripts/verify-*.sh
 !scripts/measure-*.mjs

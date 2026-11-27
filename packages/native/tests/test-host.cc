@@ -307,7 +307,7 @@ static void testSweep() {
   for (int i = 0; i < 26; i++) addFx(*h, BK_TARGET_PAD, 3, BK_FX_GATE, 50 + i);
   st = step();
   check(st.liveObjects == BK_CHAIN_MAX_SLOTS && st.objectsFreed == 5, "26 adds on a 24-slot pad chain: the 2 rejected are freed",
-        std::to_string(st.liveObjects) + " live, " + num(st.objectsFreed) + " freed");
+        std::to_string(st.liveObjects) + " live, " + std::to_string(st.objectsFreed) + " freed");
   h->post(call(Verb::PadClear, 0, 3));
   st = step();
   check(st.liveObjects == 0 && st.objectsFreed == 29, "padclear frees the pad chain");
@@ -324,7 +324,7 @@ static void testSweep() {
   h->postPadLoad(99, 0, data.data(), 2400, 48000);
   st = step();
   check(st.liveObjects == 3 && st.objectsFreed == 31, "layer 7 clamps to layer 3 (kept); a load on pad 99 is refused and freed",
-        std::to_string(st.liveObjects) + " live, " + num(st.objectsFreed) + " freed");
+        std::to_string(st.liveObjects) + " live, " + std::to_string(st.objectsFreed) + " freed");
   h->post(call(Verb::PadClear, 0, 0));
   st = step();
   check(st.liveObjects == 0 && st.objectsFreed == 34, "padclear frees the layers");
@@ -365,7 +365,7 @@ static void testBatches() {
   for (int i = 0; i < 70; i++) h->post(call(Verb::PadParam, 0, 0, 0, BK_PAD_P_GAIN, -0.1 * i));
   renderSilence(*h, 128);
   check(h->stats().messagesApplied == Host::kMsgsPerRender, "one render applies at most kMsgsPerRender messages",
-        num(h->stats().messagesApplied));
+        std::to_string(h->stats().messagesApplied));
   renderSilence(*h, 128);
   check(h->stats().messagesApplied == 70, "the rest apply on the next");
   h->collect();
@@ -484,7 +484,7 @@ static void testRecording() {
   std::vector<float> wet(8000), dry(8000);
   uint32_t got = h->readRecording(from, wet.data(), dry.data(), 4000, total, lost);
   check(total == 3000 && lost == 2000 && got == 1000 && from == 3000, "a reader 3000 frames late keeps the last 1000, loses 2000",
-        num(total) + " " + num(lost) + " " + num(got) + " " + num(from));
+        std::to_string(total) + " " + std::to_string(lost) + " " + num(got) + " " + std::to_string(from));
   bool same = true, drySame = true;
   for (uint32_t i = 0; i < got; i++) {
     same = same && wet[i * 2] == ol[2000 + i] && wet[i * 2 + 1] == orr[2000 + i];

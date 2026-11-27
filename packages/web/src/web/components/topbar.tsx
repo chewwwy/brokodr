@@ -41,7 +41,10 @@ function Telemetry() {
     if (dspRef.current) dspRef.current.textContent = sr ? `${dspMs.toFixed(1)}ms` : "--";
     if (rtRef.current) {
       const ioMs = ((info?.inputLatency ?? 0) + (info?.outputLatency ?? 0)) * 1000;
-      rtRef.current.textContent = sr ? `${(ioMs + dspMs).toFixed(1)}ms` : "--";
+      const stream = info?.nativeStream;
+      rtRef.current.textContent = stream
+        ? stream.roundTripMs > 0 ? `${stream.roundTripMs.toFixed(1)}ms` : stream.estimatedRoundTripMs > 0 ? `~${stream.estimatedRoundTripMs.toFixed(1)}ms` : "--"
+        : sr ? `${(ioMs + dspMs).toFixed(1)}ms` : "--";
     }
   }, status === "running");
 
@@ -57,7 +60,7 @@ function Telemetry() {
         <span className="vk-label mr-1">BLOCK</span>
         {info?.blockFrames ?? "--"}
       </Segment>
-      <Segment title="Total round trip: device input + DSP + device output">
+      <Segment title="Round trip; ~ marks a native device estimate. See Device for measured and estimated values.">
         <span className="vk-label mr-1">RT</span>
         <span ref={rtRef}>--</span>
       </Segment>

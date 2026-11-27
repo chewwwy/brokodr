@@ -52,6 +52,9 @@
     }
   },
   "win": {
+    "extraResources": [
+      { "from": "../native/build/electron-addon/brokodr.node", "to": "native/brokodr.node" }
+    ],
     "target": [
       {
         "target": "nsis",

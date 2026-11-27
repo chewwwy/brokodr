@@ -15,6 +15,8 @@ export default defineConfig({
       },
       preload: {
         input: path.join(__dirname, "electron/preload.ts"),
+        // Electron's sandboxed preload loader uses CommonJS, even in this ESM app.
+        vite: { build: { rollupOptions: { output: { format: "cjs", entryFileNames: "[name].cjs" } } } },
       },
     }),
   ],

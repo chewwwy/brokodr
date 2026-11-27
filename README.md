@@ -32,7 +32,11 @@ output device in the AUDIO DEVICE panel on the left.
 
 ## Building the Windows `.exe`
 
-```sh
+From the repository root on Windows with Node, Python, and the Visual Studio C++ build tools:
+
+```powershell
+bun install --frozen-lockfile
+./packages/native/addon/build-electron-win.ps1
 bun run build                # typecheck + build web, then copy web-dist into packages/desktop
 cd packages/desktop
 bun run dist                 # electron-builder -> release/<version>/
@@ -41,23 +45,22 @@ bun run dist                 # electron-builder -> release/<version>/
 Run it in that order. `bun run dist` re-runs the copy step itself, but it needs
 `packages/web/dist` to already exist — the root `bun run build` is what produces it.
 
-`bun run dist` produces `Bro.Kodr-Windows-<version>-Setup.exe` (NSIS installer, x64 +
-ia32) plus a portable build. Configuration lives in `packages/desktop/electron-builder.json5`.
+`bun run dist` produces `Bro.Kodr-Windows-<version>-Setup.exe` (NSIS, x64) and a
+`win-unpacked` directory. Configuration lives in `packages/desktop/electron-builder.json5`.
 
 Caveats, stated plainly:
 
-- **An unsigned installer builds fine on Linux.** Earlier notes here said the `.exe` step
-  had to happen on Windows; that was wrong for the unsigned case. `wine` + `wine64` from
-  apt is enough (`sudo dpkg --add-architecture i386 && sudo apt-get install wine wine64`),
-  and electron-builder brings its own NSIS. The x64 installer in `release/<version>/` was
-  produced on Debian this way.
+- **Build the addon on Windows.** The installer includes the MSVC-built addon against
+  the installed Electron version. The Windows installer workflow builds it, tests the
+  renderer over IPC with the offline driver, and smoke-tests the bundled addon using the packaged exe.
 - **A code-signed installer still requires Windows** (or a signing setup electron-builder
   can drive), so SmartScreen will warn on first run of the unsigned build:
   "Windows protected your PC" → More info → Run anyway.
-- **Packaging does not reduce input latency.** The desktop build runs the same AudioWorklet
-  backend as the web app; there is no ASIO/WASAPI-exclusive path in this build (see
-  "Latency" below). What the desktop build buys you is direct device selection without
-  browser permission prompts, not a smaller buffer.
+- **AudioWorklet is the default.** To opt into the experimental WASAPI backend, launch
+  `Bro.Kodr.exe` from PowerShell with `$env:BROKODR_NATIVE_AUDIO = '1'`. WASAPI starts in
+  shared mode unless you request exclusive in the device panel. The panel reports the
+  granted mode and any fallback. The native latency estimate is not a loopback measurement.
+  ASIO is not included.
 - Set `protocols[0].schemes` to your real `runable-<applicationId>` before packaging, or
   deep links and desktop sign-in will not work in the packaged build (dev builds register
   the protocol at runtime).

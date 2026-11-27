@@ -1,6 +1,9 @@
+import type { NativeAudioBridge } from "../audio/native-protocol";
+
 /** Type definition for the Electron preload API exposed via contextBridge */
 export interface ElectronAPI {
   platform: string;
+  nativeAudio?: NativeAudioBridge;
 
   // Dialog
   showOpenDialog: (opts: {

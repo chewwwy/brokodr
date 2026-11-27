@@ -1,4 +1,5 @@
 import { ipcRenderer, contextBridge } from "electron";
+import type { NativeAudioBridge } from "../../web/src/web/audio/native-protocol";
 import { createManagedAuthBridge } from "@runablehq/managed-auth/desktop/preload";
 
 // window.managedAuth — { openExternal, onDeepLink, getRedirectTarget }, backed by
@@ -7,7 +8,10 @@ import { createManagedAuthBridge } from "@runablehq/managed-auth/desktop/preload
 const managedAuth = createManagedAuthBridge();
 contextBridge.exposeInMainWorld("managedAuth", managedAuth);
 
+const nativeAudio: NativeAudioBridge = (kind, payload) => ipcRenderer.invoke("brokodr:audio", kind, payload);
+
 contextBridge.exposeInMainWorld("electronAPI", {
+  nativeAudio,
   platform: process.platform,
 
   // Dialog

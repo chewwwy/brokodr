@@ -439,6 +439,7 @@ export function SampleEditor({
   const [source, setSource] = useState<Source | null>(null);
   const [edit, setEdit] = useState<SampleEdit>(() => defaultEdit(0));
   const [recording, setRecording] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [slices, setSlices] = useState<Slice[]>([]);
   const [selectedSlice, setSelectedSlice] = useState<number | null>(null);
   const [sensitivity, setSensitivity] = useState(SENSITIVITY_DEF.def);
@@ -485,10 +486,13 @@ export function SampleEditor({
     say(null);
   };
 
-  const stopRecord = useCallback(() => {
+  const stopRecord = useCallback(async () => {
+    setFinishing(true);
     client.setRecording(false, false, false);
     setRecording(false);
-    const cap = client.takeRecording();
+    const rate = client.sampleRate() || 48000;
+    const cap = await client.takeRecording();
+    setFinishing(false);
     if (!cap || !cap.wet.l.length) {
       say("Nothing was captured. Shared memory may be unavailable in this context.");
       return;
@@ -496,9 +500,10 @@ export function SampleEditor({
     load({
       name: nextTakeName(),
       buf: cap.wet,
-      sampleRate: client.sampleRate() || 48000,
+      sampleRate: rate,
       origin: "recorded through the rack",
     });
+    if ("lost" in cap && cap.lost) say(`Recording gap: ${cap.lost} frames lost.`);
   }, [client, load, say]);
 
   const onFile = async (file: File | undefined) => {
@@ -726,10 +731,11 @@ export function SampleEditor({
           style={{ fontSize: 9, padding: "2px 8px" }}
           data-active={recording}
           data-tone="danger"
+          disabled={finishing}
           onClick={() => (recording ? stopRecord() : startRecord())}
           title="Record the processed output of the rack — sample your own voice with the chain on it"
         >
-          {recording ? "■ STOP" : "● RECORD"}
+          {finishing ? "FINISHING" : recording ? "■ STOP" : "● RECORD"}
         </button>
 
         <button

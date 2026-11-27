@@ -796,6 +796,11 @@ napi_value Init(napi_env env, napi_value exports) {
 #endif
   napi_set_element(env, drivers, nd++, str(env, "offline"));
   set(env, exports, "drivers", drivers);
+  napi_value effectTypes;
+  CALL(env, napi_create_array_with_length(env, BK_FX_COUNT, &effectTypes));
+  for (int i = 0; i < BK_FX_COUNT; ++i)
+    CALL(env, napi_set_element(env, effectTypes, static_cast<uint32_t>(i), str(env, bk_effect_type_name(i))));
+  set(env, exports, "effectTypes", effectTypes);
   set(env, exports, "meterFields", num(env, BK_METER_FIELDS));
   set(env, exports, "scopeSize", num(env, BK_SCOPE_SIZE));
   set(env, exports, "pullCapacity", num(env, Host::kPullCapacity));

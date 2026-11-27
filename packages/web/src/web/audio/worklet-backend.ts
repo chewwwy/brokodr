@@ -36,38 +36,14 @@ import {
   type EngineInfo,
   type EngineMeters,
   type EngineStatus,
-  type FileField,
-  type IoField,
-  OP,
-  PAD_COUNT,
-  PAD_FIELD,
-  type PadKey,
-  padKeyIndex,
-  type DrumKey,
-  drumKeyIndex,
-  LOOP_FIELD,
-  LOOP_METER_BASE,
-  LOOP_METER_STRIDE,
-  LOOP_TRACKS,
-  TRANSPORT_METER_BASE,
-  type LoopKey,
-  loopKeyIndex,
-  type LooperKey,
-  looperKeyIndex,
-  type ClockKey,
-  clockKeyIndex,
-  VOICE_CAL,
   VOICE_CAPTURE_STRIDE,
-  VOICE_CLASS_COUNT,
-  VOICE_METER_BASE,
-  VOICE_METER_STRIDE,
   type VoiceCapture,
-  type VoiceKey,
-  voiceKeyIndex,
   type ScopeFrame,
   type StartOptions,
 } from "./backend";
-import { paramIndex, paramNames } from "./param-schema";
+import { OpcodeControls } from "./opcode-controls";
+import { buildPeaks, decodeMeters, decodeVoiceCaptures } from "./telemetry";
+import { paramNames } from "./param-schema";
 
 const CMD_SLOTS = 1024;
 const CMD_STRIDE = 6;
@@ -77,7 +53,6 @@ const CMD_STRIDE = 6;
 // Smart Voice (108..126).
 const METER_FIELDS = 192;
 const SCOPE_SIZE = 8192; // power of two — the worklet masks against it
-const MAX_SLOTS = 24;
 /** Seconds of capture headroom in shared memory. Drained into JS chunks on a timer. */
 const REC_HEADROOM_SEC = 2;
 
@@ -117,34 +92,7 @@ function sab(bytes: number): SharedArrayBuffer | null {
   }
 }
 
-/**
- * Turns the worklet's flat capture reply into rows.
- *
- * The stride travels with the message rather than being assumed, so a DSP-side change to
- * how many features a capture carries degrades into fewer/more feature axes here instead
- * of silently shearing every row. Layout is
- * `[class, ...features, attackLow, attackMid, attackHigh, strength]`.
- */
-function decodeVoiceCaptures(flat: number[], stride: number): VoiceCapture[] {
-  const featureCount = stride - 5;
-  if (featureCount < 1) return [];
-  const out: VoiceCapture[] = [];
-  for (let o = 0; o + stride <= flat.length; o += stride) {
-    const features = new Float32Array(featureCount);
-    for (let i = 0; i < featureCount; i++) features[i] = flat[o + 1 + i] ?? 0;
-    const attack = new Float32Array(3);
-    for (let i = 0; i < 3; i++) attack[i] = flat[o + 1 + featureCount + i] ?? 0;
-    out.push({
-      cls: (flat[o] ?? -1) | 0,
-      features,
-      attack,
-      strength: flat[o + stride - 1] ?? 0,
-    });
-  }
-  return out;
-}
-
-export class WorkletBackend implements EngineBackend {
+export class WorkletBackend extends OpcodeControls implements EngineBackend {
   readonly name = "AudioWorklet (WASAPI shared mode)";
 
   readonly capabilities = {
@@ -611,7 +559,7 @@ export class WorkletBackend implements EngineBackend {
   // ----------------------------------------------------- realtime control
 
   /** Push one numeric command. Allocation-free on the shared path. */
-  private push(op: number, id: number, key: number, value: number, aux1 = 0, aux2 = 0) {
+  protected push(op: number, id: number, key: number, value: number, aux1 = 0, aux2 = 0) {
     if (this.cmdHeader && this.cmdData) {
       const w = this.cmdWrite;
       const r = Atomics.load(this.cmdHeader, 1);
@@ -644,61 +592,7 @@ export class WorkletBackend implements EngineBackend {
     }
   }
 
-  setParam(id: number, type: string, key: string, value: number): void {
-    const idx = paramIndex(type, key);
-    if (idx < 0) return;
-    this.push(OP.PARAM, id, idx, value);
-  }
-
-  setMix(id: number, value: number): void {
-    this.push(OP.MIX, id, 0, value);
-  }
-
-  setBypass(id: number, bypassed: boolean): void {
-    this.push(OP.BYPASS, id, 0, bypassed ? 1 : 0);
-  }
-
-  moveSlot(id: number, index: number): void {
-    this.push(OP.MOVE, id, 0, index);
-  }
-
-  setIo(field: IoField, value: number): void {
-    this.push(OP.IO, 0, field, value);
-  }
-
-  resetSlot(id: number): void {
-    this.push(OP.RESET, id, 0, 0);
-  }
-
-  resetClip(): void {
-    this.push(OP.CLIPRESET, 0, 0, 0);
-  }
-
-  panic(): void {
-    this.push(OP.PANIC, 0, 0, 0);
-  }
-
   // ---------------------------------------------------------------- BROBEATS
-
-  triggerPad(index: number, velocity: number): void {
-    this.push(OP.PAD, index, PAD_FIELD.TRIGGER, velocity);
-  }
-
-  releasePad(index: number): void {
-    this.push(OP.PAD, index, PAD_FIELD.RELEASE, 0);
-  }
-
-  setPadParam(index: number, key: PadKey, value: number): void {
-    const k = padKeyIndex(key);
-    if (k < 0) return;
-    this.push(OP.PAD, index, PAD_FIELD.PARAM, value, k);
-  }
-
-  setDrumParam(key: DrumKey, value: number): void {
-    const k = drumKeyIndex(key);
-    if (k < 0) return;
-    this.push(OP.DRUM, 0, k, value);
-  }
 
   loadPadSample(index: number, layer: number, data: Float32Array, sampleRate: number): void {
     // Copied into a SharedArrayBuffer when we have one so the audio thread can read it
@@ -737,68 +631,14 @@ export class WorkletBackend implements EngineBackend {
     this.node?.port.postMessage({ t: "padfx", index, ...withParamNames(cmd) });
   }
 
-  setPadChainParam(index: number, slotId: number, type: string, key: string, value: number): void {
-    const idx = paramIndex(type, key);
-    if (idx < 0) return;
-    this.push(OP.PADFX, slotId, idx, value, index);
-  }
-
   // ---------------------------------------------------------------- looper
 
   // The transport verbs carry no payload: the opcode and the track index are the whole
   // message, so a punch costs one ring slot between the pointerdown and the arm.
 
-  loopRecord(index: number): void {
-    this.push(OP.LOOP, index, LOOP_FIELD.REC, 0);
-  }
-
-  loopPlay(index: number): void {
-    this.push(OP.LOOP, index, LOOP_FIELD.PLAY, 0);
-  }
-
-  loopStop(index: number): void {
-    this.push(OP.LOOP, index, LOOP_FIELD.STOP, 0);
-  }
-
-  loopClear(index: number): void {
-    this.push(OP.LOOP, index, LOOP_FIELD.CLEAR, 0);
-  }
-
-  loopUndo(index: number): void {
-    this.push(OP.LOOP, index, LOOP_FIELD.UNDO, 0);
-  }
-
-  loopClearAll(): void {
-    this.push(OP.LOOP, 0, LOOP_FIELD.CLEARALL, 0);
-  }
-
-  setLoopParam(index: number, key: LoopKey, value: number): void {
-    const k = loopKeyIndex(key);
-    if (k < 0) return;
-    this.push(OP.LOOP, index, LOOP_FIELD.PARAM, value, k);
-  }
-
-  setLooperParam(key: LooperKey, value: number): void {
-    const k = looperKeyIndex(key);
-    if (k < 0) return;
-    this.push(OP.LOOPER, 0, k, value);
-  }
-
-  setClockParam(key: ClockKey, value: number): void {
-    const k = clockKeyIndex(key);
-    if (k < 0) return;
-    this.push(OP.CLOCK, 0, k, value);
-  }
-
   loopChainCommand(index: number, cmd: Record<string, unknown>): void {
     // Structural chain edits need strings, so they go by message rather than the ring.
     this.node?.port.postMessage({ t: "loopfx", index, ...withParamNames(cmd) });
-  }
-
-  setLoopChainParam(index: number, slotId: number, type: string, key: string, value: number): void {
-    const idx = paramIndex(type, key);
-    if (idx < 0) return;
-    this.push(OP.LOOPFX, slotId, idx, value, index);
   }
 
   getLoopPeaks(index: number, buckets: number): Promise<Float32Array | null> {
@@ -823,42 +663,6 @@ export class WorkletBackend implements EngineBackend {
 
   // Everything here is one ring slot: Smart Voice is calibrated while audio runs, and a
   // nudged centroid or a re-armed capture must not cost a message round trip.
-
-  setVoiceParam(key: VoiceKey, value: number): void {
-    const k = voiceKeyIndex(key);
-    if (k < 0) return;
-    this.push(OP.VOICE, 0, k, value);
-  }
-
-  setVoiceCentroid(cls: number, feature: number, value: number): void {
-    this.push(OP.VOICECAL, cls, VOICE_CAL.CENTROID, value, feature);
-  }
-
-  setVoiceAttackCentroid(cls: number, band: number, value: number): void {
-    this.push(OP.VOICECAL, cls, VOICE_CAL.ATTACK, value, band);
-  }
-
-  setVoiceClassPad(cls: number, pad: number): void {
-    // A negative pad mutes the class; it rides in `value` untouched.
-    this.push(OP.VOICECAL, cls, VOICE_CAL.PAD, pad);
-  }
-
-  setVoiceCapture(cls: number): void {
-    // The class to capture rides in `value`, matching the DSP's own -1-to-disarm rule.
-    this.push(OP.VOICECAL, 0, VOICE_CAL.CAPTURE, cls);
-  }
-
-  clearVoiceCaptures(): void {
-    this.push(OP.VOICECAL, 0, VOICE_CAL.CLEAR, 0);
-  }
-
-  resetVoiceCentroids(): void {
-    this.push(OP.VOICECAL, 0, VOICE_CAL.RESET, 0);
-  }
-
-  resetVoiceDetector(): void {
-    this.push(OP.VOICECAL, 0, VOICE_CAL.DETRESET, 0);
-  }
 
   getVoiceCaptures(from: number, max: number): Promise<{ from: number; total: number; rows: VoiceCapture[] }> {
     const empty = { from: 0, total: 0, rows: [] as VoiceCapture[] };
@@ -911,74 +715,7 @@ export class WorkletBackend implements EngineBackend {
       src = this.fbMeters;
     }
 
-    out.peakInL = src[0];
-    out.peakInR = src[1];
-    out.peakOutL = src[2];
-    out.peakOutR = src[3];
-    out.rmsInL = src[4];
-    out.rmsInR = src[5];
-    out.rmsOutL = src[6];
-    out.rmsOutR = src[7];
-    out.clipIn = src[8] >= 0.5;
-    out.clipOut = src[9] >= 0.5;
-    out.cpu = src[10];
-    out.latencySamples = src[11];
-    out.slotCount = src[12] | 0;
-    out.recording = src[13] >= 0.5;
-    out.recordedFrames = src[14];
-    out.recordOverflow = src[15] >= 0.5;
-    for (let i = 0; i < MAX_SLOTS; i++) out.slots[i] = src[16 + i];
-    out.filePosition = src[40];
-    out.filePlaying = src[41] >= 0.5;
-    out.fileLevel = src[44];
-    for (let i = 0; i < PAD_COUNT; i++) out.pads[i] = src[48 + i];
-    out.drumLevelL = src[64];
-    out.drumLevelR = src[65];
-    out.padsFired = src[66] | 0;
-
-    // Looper: LOOP_TRACKS blocks of LOOP_METER_STRIDE, then the transport. Decoded into
-    // the reused per-track objects rather than fresh ones — this runs every UI frame.
-    for (let i = 0; i < LOOP_TRACKS; i++) {
-      const o = LOOP_METER_BASE + i * LOOP_METER_STRIDE;
-      const t = out.loops[i];
-      if (!t) continue;
-      t.state = src[o] | 0;
-      t.pending = src[o + 1] | 0;
-      t.level = src[o + 2];
-      t.position = src[o + 3];
-      t.frames = src[o + 4];
-      t.chainLength = src[o + 5] | 0;
-      t.layers = src[o + 6] | 0;
-      t.canUndo = src[o + 7] >= 0.5;
-    }
-    const tb = TRANSPORT_METER_BASE;
-    out.bpm = src[tb];
-    out.beatsPerBar = src[tb + 1];
-    out.quantize = src[tb + 2];
-    out.clockRunning = src[tb + 3] >= 0.5;
-    out.barPhase = src[tb + 4];
-    out.bar = src[tb + 5] | 0;
-    out.loopLevelL = src[tb + 6];
-    out.loopLevelR = src[tb + 7];
-
-    // Smart Voice: the detector's own readouts, then the live attack bands, then the
-    // class -> pad map. Decoded into the meters object's existing arrays, never new ones.
-    const vb = VOICE_METER_BASE;
-    const v = out.voice;
-    v.enabled = src[vb] >= 0.5;
-    v.hits = src[vb + 1] | 0;
-    v.lastClass = src[vb + 2] | 0;
-    v.lastConf = src[vb + 3];
-    v.lastVel = src[vb + 4];
-    v.lastStage = src[vb + 5] | 0;
-    v.level = src[vb + 6];
-    v.lastStrength = src[vb + 7];
-    v.captureClass = src[vb + 8] | 0;
-    v.captureCount = src[vb + 9] | 0;
-    v.corrections = src[vb + 10] | 0;
-    v.onsets = src[vb + 11] | 0;
-    for (let i = 0; i < 3; i++) v.band[i] = src[vb + VOICE_METER_STRIDE + i];
-    for (let c = 0; c < VOICE_CLASS_COUNT; c++) v.classPads[c] = src[vb + VOICE_METER_STRIDE + 3 + c] | 0;
+    decodeMeters(src, out);
 
     // Chromium exposes a real render-capacity measurement; prefer it over our own
     // in-worklet timing when available, since it accounts for the whole graph.
@@ -1169,9 +906,11 @@ export class WorkletBackend implements EngineBackend {
    */
   async loadFile(data: ArrayBuffer): Promise<{ frames: number; sampleRate: number; peaks: Float32Array } | null> {
     const ctx = this.ctx;
-    if (!ctx || !this.node) return null;
+    const node = this.node;
+    if (!ctx || !node) return null;
     // decodeAudioData detaches its input, so decode a copy — the caller may retry.
     const buf = await ctx.decodeAudioData(data.slice(0));
+    if (this.node !== node) return null;
     const frames = buf.length;
     const srcL = buf.getChannelData(0);
     const srcR = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null;
@@ -1206,10 +945,6 @@ export class WorkletBackend implements EngineBackend {
     this.node?.port.postMessage({ t: "fileclear" });
   }
 
-  setFile(field: FileField, value: number): void {
-    this.push(OP.FILE, 0, field, value);
-  }
-
   outputNode(): AudioNode | null {
     return this.analyser;
   }
@@ -1231,26 +966,6 @@ function concatChunks(chunks: { l: Float32Array; r: Float32Array }[]): { l: Floa
     o += c.l.length;
   }
   return { l, r };
-}
-
-/**
- * Min/max peak envelope for the waveform display. Built once per file on the UI thread —
- * drawing from the raw PCM would mean iterating megabytes on every repaint.
- */
-function buildPeaks(l: Float32Array, r: Float32Array | null, buckets: number): Float32Array {
-  const out = new Float32Array(buckets);
-  const per = Math.max(1, Math.floor(l.length / buckets));
-  for (let b = 0; b < buckets; b++) {
-    const start = b * per;
-    const end = Math.min(l.length, start + per);
-    let pk = 0;
-    for (let i = start; i < end; i++) {
-      const v = r ? Math.max(Math.abs(l[i]), Math.abs(r[i])) : Math.abs(l[i]);
-      if (v > pk) pk = v;
-    }
-    out[b] = pk;
-  }
-  return out;
 }
 
 function interleave(l: Float32Array, r: Float32Array): Float32Array {

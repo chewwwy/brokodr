@@ -1,3 +1,5 @@
+import type { NativeStream } from "./native-protocol";
+
 /**
  * Bro.Kodr — engine backend contract.
  *
@@ -25,6 +27,8 @@ export interface AudioDeviceInfo {
   /** True for the entry the OS currently considers default. */
   isDefault: boolean;
   groupId?: string;
+  channels?: number;
+  defaultSampleRate?: number;
 }
 
 export interface DeviceList {
@@ -45,6 +49,9 @@ export interface StartOptions {
   echoCancellation?: boolean;
   noiseSuppression?: boolean;
   autoGainControl?: boolean;
+  exclusive?: boolean;
+  inputChannelL?: number;
+  inputChannelR?: number;
 }
 
 export interface EngineInfo {
@@ -66,6 +73,7 @@ export interface EngineInfo {
   /** Why there is no input, when there isn't one. Null when the mic is live. */
   inputError: string | null;
   backend: string;
+  nativeStream?: NativeStream;
 }
 
 /** Snapshot decoded from the shared meter block. Reused between reads — do not retain. */

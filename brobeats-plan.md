@@ -2565,8 +2565,9 @@ hardware.**
   final render; any other trailing event is an error. Linux: 160/160, including the
   sanitizer variants. mingw/Wine: 100/100, bit-identical at blocks 128/480/1000.
   MSVC CI run 43550318898 failed on C4244 in test counter formatting, before parity
-  ran. The local fix (`b3473a1`) passed Linux; MSVC is not yet verified. The Windows
-  gate reports every non-identical value and allows up to 1e-4 absolute error for
+  ran; a later run found six more conversions. The fixes passed [MSVC CI](https://github.com/chewwwy/brokodr/actions/runs/46060802318):
+  71/71 Host unit checks and 100/100 Host parity checks. The Windows gate reports
+  every non-identical value and allows up to 1e-4 absolute error for
   numeric output only, not accounting, shape or ordering.
 - **N-API addon (`123455f`, `a727e97`).** Owns one Host and at most one device; tears
   down the stream before freeing the Host. Desktop should create the Host at the
@@ -2608,14 +2609,42 @@ hardware.**
 - **Regression:** 35 scripts. The Wine/device-I/O gate failed once in the full run
   and passed on standalone rerun; all other scripts passed in the full run.
 
+- **Desktop integration, Step 2 (2026-11-27; `2606a18`, `324205a`, `e4ede4a`, `29af1e9`).**
+  GitHub write access is restored. The sandboxed preload only asks the app's main
+  process for typed, bounded audio operations. That process owns one Host and device,
+  closes them on restart, reload, navigation or quit, and selects the native addon path.
+  The Host is created at the selected output endpoint's advertised rate; the rack,
+  pad assets and effects, loop controls and effects, and staged file are restored at
+  that rate before the stream opens. Live loop takes are not carried across rebuilds.
+- **Opt-in and reporting.** AudioWorklet is still the default. On Windows,
+  `BROKODR_NATIVE_AUDIO=1` opts in to WASAPI shared mode; exclusive requires a separate
+  request in the device panel. The panel reports the granted driver, sample rate,
+  period and buffer and the reason for any fallback. The native latency estimate is
+  labelled as such; measured loopback latency remains unset until measured. A native
+  startup or stream failure falls back to AudioWorklet. Native spectrum is not exposed;
+  shared-mode audition uses Chromium's default output, not the selected WASAPI endpoint.
+- **Offline verification.** Linux build and type checks passed. A real Electron 30 run
+  checked the sandboxed preload, endpoint rate, deterministic WAV render, scope and
+  lossless 4096-frame take, session restore, missing-endpoint fallback and rejection of
+  stale or off-origin IPC. A second launch confirmed AudioWorklet is the default.
+  Linux Host 160/160 and addon 45/45 passed. The full Linux run passed 35 of 36 scripts;
+  only the unchanged DSP timing threshold missed under load. Alone, that script
+  passed 307/307 with the eight-effect chain at 5.5× realtime against a 3× threshold.
+- **Windows package gate.** The runner builds the x64 addon against the installed
+  Electron headers, packages NSIS, runs the offline Electron IPC test, then makes the
+  renamed packaged `Bro.Kodr.exe` load and smoke-test the bundled addon. The first run
+  stopped before compiling because node-gyp 11.5.0 did not recognise Visual Studio 2026.
+  The workflow now prepares the x64 MSVC environment and uses node-gyp 12.1.0.
+  [Package rerun](https://github.com/chewwwy/brokodr/actions/runs/46061299638) is pending.
+  The separate [MSVC gate](https://github.com/chewwwy/brokodr/actions/runs/46060802318)
+  passed parity, device I/O and Host verification and built the probe. Neither gate
+  exercises a physical audio device.
+
 **Next:**
-1. Restore GitHub write access (push rejected the existing credential) and verify the
-   corrected Host gate on MSVC. Build the addon for Windows and run the Electron 30
-   offline smoke test there; no physical device is needed.
-2. Wire addon lifecycle and controls through desktop IPC; keep device-panel reporting
-   tied to the granted mode, period and latency, with estimates labelled as such.
-3. When the UMC1820 is available, rerun the probe at 44100 Hz: check the shared period,
-   exclusive open or fallback, loopback round trip, input-2 level and heavy-FX stability.
+1. Confirm the Windows Electron/NSIS gate on CI.
+2. When the UMC1820 is available, rerun the probe at 44100 Hz: check the granted shared
+   period, exclusive open or fallback, measured loopback round trip, input-2 level and
+   gain, and heavy-FX stability. ASIO remains deferred.
 
 **5c — VST3 plugin. Added 2026-10-01, your call.** It is a third target built from the
 same C core. The `.exe` stays the product, and the VST3 is the same rack loaded inside a

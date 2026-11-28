@@ -3,6 +3,7 @@
     {
       "target_name": "brokodr_dsp",
       "type": "static_library",
+      "win_delay_load_hook": "false",
       "include_dirs": ["../include"],
       "defines": ["_CRT_SECURE_NO_WARNINGS"],
       "sources": [
@@ -34,7 +35,7 @@
       # Electron's common.gypi inherits -std:c++17 for every target, including C.
       "msvs_settings": {
         "VCCLCompilerTool": {
-          "AdditionalOptions!": ["-std:c++17"],
+          "AdditionalOptions!": ["/Zc:__cplusplus", "-std:c++17"],
           "AdditionalOptions": ["/std:c11", "/fp:precise"]
         }
       }

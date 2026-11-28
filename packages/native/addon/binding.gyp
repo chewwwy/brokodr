@@ -31,7 +31,13 @@
         "../src/dsp/utils.c",
         "../src/dsp/vocoder.c",
       ],
-      "msvs_settings": { "VCCLCompilerTool": { "AdditionalOptions": ["/std:c11", "/fp:precise"] } }
+      # Electron's common.gypi inherits -std:c++17 for every target, including C.
+      "msvs_settings": {
+        "VCCLCompilerTool": {
+          "AdditionalOptions!": ["-std:c++17"],
+          "AdditionalOptions": ["/std:c11", "/fp:precise"]
+        }
+      }
     },
     {
       "target_name": "brokodr",
@@ -41,7 +47,7 @@
       "defines": ["NAPI_VERSION=8", "_CRT_SECURE_NO_WARNINGS", "NOMINMAX"],
       "sources": ["addon.cc", "../src/host.cc", "../src/wav.cc", "../src/offline-device.cc", "../src/wasapi-device.cc"],
       "libraries": ["ole32.lib", "avrt.lib", "uuid.lib", "oleaut32.lib", "ksuser.lib"],
-      "msvs_settings": { "VCCLCompilerTool": { "ExceptionHandling": 1, "AdditionalOptions": ["/std:c++17", "/fp:precise"] } }
+      "msvs_settings": { "VCCLCompilerTool": { "ExceptionHandling": 1, "AdditionalOptions": ["/fp:precise"] } }
     }
   ]
 }

@@ -44,10 +44,13 @@ try {
     // Listen on IPv4; Electron also resolves localhost to IPv4 for the foreign-origin test.
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
+    const env = { ...process.env, BROKODR_NATIVE_AUDIO: '',
+      BROKODR_DEV_URL: `http://127.0.0.1:${server.address().port}/${mode}`, BROKODR_NATIVE_OFFLINE: mode === 'offline' ? '1' : '' };
+    // On Windows the presence of this variable can enable Node mode even when empty.
+    for (const key of Object.keys(env)) if (key.toUpperCase() === 'ELECTRON_RUN_AS_NODE') delete env[key];
     const child = spawn(electron, [desktop, ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
       `--user-data-dir=${path.join(scratch, mode)}`, '--use-fake-device-for-media-stream'], {
-      cwd: desktop, stdio: 'inherit', env: { ...process.env, ELECTRON_RUN_AS_NODE: '', BROKODR_NATIVE_AUDIO: '',
-        BROKODR_DEV_URL: `http://127.0.0.1:${server.address().port}/${mode}`, BROKODR_NATIVE_OFFLINE: mode === 'offline' ? '1' : '' },
+      cwd: desktop, stdio: 'inherit', env,
     });
     const closed = once(child, 'close');
     child.on('error', reject);

@@ -20,6 +20,10 @@
 #include <stdexcept>
 #include <string>
 
+#ifdef _WIN32
+void editorSmoke(Steinberg::Vst::IEditController&);
+#endif
+
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
@@ -60,7 +64,11 @@ void run(PlugProvider& plug) {
     auto controller = plug.getControllerPtr();
     auto processor = FUnknownPtr<IAudioProcessor>(component);
     require(component && controller && processor, "processor and generic controller exist");
-    require(!controller->createView(ViewType::kEditor), "preview has no custom editor");
+#ifdef _WIN32
+    editorSmoke(*controller);
+#else
+    require(!controller->createView(ViewType::kEditor), "non-Windows preview has no editor");
+#endif
     require(std::abs(controller->normalizedParamToPlain(frequency, .5) - std::sqrt(40. * 2000.)) < 1e-9,
             "frequency uses log scale");
     ParamValue parsed{};

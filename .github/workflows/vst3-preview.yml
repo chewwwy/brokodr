@@ -1,4 +1,4 @@
-name: Bro.Kodr VST3 rack integration
+name: Bro.Kodr VST3 Windows preview
 
 on:
   workflow_dispatch:
@@ -45,7 +45,7 @@ jobs:
           cmake -S packages/vst3 -B vst3-build -G 'Ninja Multi-Config' -DCMAKE_CONFIGURATION_TYPES=Release "-DVST3_SDK_ROOT=$PWD/vst3sdk" -DSMTG_CREATE_BUNDLE_FOR_WINDOWS=ON -DSMTG_CREATE_MODULE_INFO=ON -DSMTG_RUN_VST_VALIDATOR=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build vst3-build --config Release --parallel 4
-      - name: Validate and render through the hosted VST3
+      - name: Validate the editor and render through the hosted VST3
         run: ctest --test-dir vst3-build -C Release --output-on-failure
       - name: Pack complete VST3 bundle
         run: |
@@ -53,7 +53,8 @@ jobs:
           if (!(Test-Path "$dir/Bro.Kodr.vst3/Contents/x86_64-win/Bro.Kodr.vst3")) { throw 'Missing x64 plugin' }
           if (!(Test-Path "$dir/Bro.Kodr.vst3/Contents/Resources/moduleinfo.json")) { throw 'Missing module info' }
           Copy-Item vst3sdk/LICENSE.txt "$dir/Steinberg-SDK-LICENSE.txt"
-          Compress-Archive -Path "$dir/Bro.Kodr.vst3", "$dir/Steinberg-SDK-LICENSE.txt" -DestinationPath Bro.Kodr-VST3-full-rack-preview-win-x64.zip
+          Copy-Item packages/vst3/README.md "$dir/README.md"
+          Compress-Archive -Path "$dir/Bro.Kodr.vst3", "$dir/Steinberg-SDK-LICENSE.txt", "$dir/README.md" -DestinationPath Bro.Kodr-VST3-full-rack-preview-win-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: brokodr-vst3-full-rack-preview-win-x64

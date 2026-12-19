@@ -135,6 +135,10 @@ private:
     const Param& param;
 };
 
+#ifdef _WIN32
+IPlugView* createRackEditor(EditController* controller);
+#endif
+
 class Controller final : public EditController {
 public:
     static FUnknown* create(void*) { return static_cast<IEditController*>(new Controller); }
@@ -144,6 +148,12 @@ public:
         parameters.addParameter(u"Bypass", nullptr, 1, 0., ParameterInfo::kCanAutomate | ParameterInfo::kIsBypass, bypassId);
         for (const auto& param : rack) parameters.addParameter(new RackParameter(param));
         return kResultOk;
+    }
+    IPlugView* PLUGIN_API createView(FIDString name) override {
+#ifdef _WIN32
+        if (name && std::strcmp(name, ViewType::kEditor) == 0) return createRackEditor(this);
+#endif
+        return EditController::createView(name);
     }
     tresult PLUGIN_API setComponentState(IBStream* state) override {
         Values values;
@@ -493,7 +503,7 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 BEGIN_FACTORY_DEF("Bro.Kodr", "https://github.com/chewwwy/brokodr", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(BroKodr::processorId), PClassInfo::kManyInstances,
-           kVstAudioEffectClass, "Bro.Kodr", Vst::kDistributable, "Fx", "0.3.0", kVstVersionString, BroKodr::Processor::create)
+           kVstAudioEffectClass, "Bro.Kodr", Vst::kDistributable, "Fx", "0.3.1", kVstVersionString, BroKodr::Processor::create)
 DEF_CLASS2(INLINE_UID_FROM_FUID(BroKodr::controllerId), PClassInfo::kManyInstances,
-           kVstComponentControllerClass, "Bro.Kodr Controller", 0, "", "0.3.0", kVstVersionString, BroKodr::Controller::create)
+           kVstComponentControllerClass, "Bro.Kodr Controller", 0, "", "0.3.1", kVstVersionString, BroKodr::Controller::create)
 END_FACTORY

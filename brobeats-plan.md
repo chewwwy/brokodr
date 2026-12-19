@@ -2702,7 +2702,7 @@ DAW.
     the plugin in an offline host and compare them against the null-driver baseline of the
     same chain. That is a real, end-to-end check on this platform.
   - **On your machine:** verify the Windows `.vst3` in Ableton or FL, starting
-    with the generic controls, then the WebView2 window once implemented.
+    with the native Windows rack editor, then the WebView2 window once implemented.
 
 **5c checkpoint — EQ preview.** `packages/vst3` first built a stereo insert around
 the shared C EQ and chain, with generic controls, host bypass, stepped automation
@@ -2730,6 +2730,13 @@ quality setting, zero/partial/full wet, live latency-control changes, and EQ/rac
 Linux and Windows x64 under Wine passed the Steinberg validator (47/47) and hosted tests;
 Linux also passed pluginval at strictness 5. Native Windows DAW verification is next.
 External carrier routing, shared app preset JSON, and the WebView2 editor remain pending.
+
+**5c checkpoint — Windows rack editor preview (0.3.1).** Live leaves the device panel
+empty above 64 parameters, so the full-rack build now has a small native editor on
+Windows that exposes all 22 modules and sends VST3 edit gestures for Live’s Configure
+workflow. No DSP, latency, parameter IDs or state format changes. This is not the
+planned WebView2 editor. Live configuration, audible processing, and recall still need
+to be checked in the user’s DAW.
 
 **Scope: about 6–10 sessions.** That breaks down as SDK scaffold, parameters and state
 (2–3), Linux validation and render parity (1–2), and the WebView GUI bridge (3–5). The

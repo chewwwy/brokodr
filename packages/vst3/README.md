@@ -1,6 +1,6 @@
-# Bro.Kodr VST3 — Full-rack preview (0.3.0)
+# Bro.Kodr VST3 — Full-rack preview (0.3.1)
 
-All 22 shared C DSP modules run in a stereo, float32 VST3 insert. Use the DAW’s generic parameter view or automation lanes; there is no custom editor yet.
+All 22 shared C DSP modules run in a stereo, float32 VST3 insert. The Windows build has a basic native rack editor, including all module parameters. Other builds use the DAW’s generic parameter view.
 
 - One slot per module. New instances start with EQ enabled and all other modules off. Use each module's **Enabled**, **Mix**, and **Order** controls; lower order values run first and ties follow registry order. Host bypass returns delay-aligned dry audio.
 - The processor and controller class IDs and the original EQ parameter IDs are unchanged. `rack-params.inc` is generated from the web schema and the append-only C effect registry. Banks are 256 IDs wide: schema positions start at 0, and **Mix**, **Order**, and **Enabled** occupy 253–255. Disabled features keep their IDs reserved; do not renumber them. Global bypass is ID 0.
@@ -38,10 +38,11 @@ cmake --build ../brokodr-vst3 --config Release --parallel
 ctest --test-dir ../brokodr-vst3 -C Release --output-on-failure
 ```
 
-The complete bundle is `VST3/Release/Bro.Kodr.vst3` inside the build directory. CTest runs the Steinberg validator and loads the built binary in a test host. The test host exercises all 22 modules and checks stereo C-chain render parity, irregular block sizes, offset EQ/bypass automation, rack order and mix, legacy EQ state, and fresh-instance rack recall. Stereo impulse tests verify reported delay at 44.1, 48 and 96 kHz, all pitch quality levels, wet/dry mix, master bypass, and live latency-control edits. This is separate from testing in a native Windows DAW.
+The complete bundle is `VST3/Release/Bro.Kodr.vst3` inside the build directory. CTest runs the Steinberg validator and loads the built binary in a test host. The test host exercises all 22 modules and checks stereo C-chain render parity, irregular block sizes, offset EQ/bypass automation, rack order and mix, legacy EQ state, and fresh-instance rack recall. Stereo impulse tests verify reported delay at 44.1, 48 and 96 kHz, all pitch quality levels, wet/dry mix, master bypass, and live latency-control edits. On Windows the test host also opens the HWND editor, walks all parameter pages, exercises dropdowns and slider gestures, checks host-driven updates, and closes/reopens the editor. This is separate from testing in a native Windows DAW.
 
 ## Windows DAW smoke test
 
 1. Save a copy of the project and close the DAW. Replace the old `Bro.Kodr.vst3` in `C:\Program Files\Common Files\VST3` with the **whole** new `Bro.Kodr.vst3` folder from the ZIP. Keep only one installed version, then rescan.
-2. Insert **Bro.Kodr** on a stereo track with recorded audio. In generic controls, switch on **Pitch / Formant Enabled**, change **Pitch** by a few semitones, and try its **Mix**. Switch on **Limiter Enabled** and lower its **Ceiling** enough to hear it work. Enable **Compressor** and try **Lookahead** if the host exposes it in the same view.
+2. Insert **Bro.Kodr** on a stereo track with recorded audio and open its plug-in window (the **wrench** in Ableton Live). Select **Pitch / Formant** from **Module**, set **Enabled** to **On**, and move **Pitch** a few semitones. Try **Limiter** (enable and lower **Ceiling**) and **Compressor** (enable and raise **Lookahead**). Use **Previous** / **Next** for modules with multiple pages.
+   - Live starts with an empty device panel because the plug-in has more than 64 parameters. To make a control appear in that panel, click **Configure** on the Live device, then change the control in the Bro.Kodr window. You can use the window normally without enabling Configure.
 3. With delay compensation enabled, toggle host bypass. The tone should change but the track should stay in time. Save, reopen, and check that enable, mix, and effect values are still there.

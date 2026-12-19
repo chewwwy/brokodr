@@ -25,12 +25,25 @@ using namespace Steinberg::Vst;
 
 namespace {
 constexpr int blockMax = 256;
-constexpr int frames = 3072;
+constexpr int frames = 13312;
 constexpr double rate = 44100.;
 constexpr ParamID gain = 256 + BK_P_EQ_B1_GAIN;
 constexpr ParamID frequency = 256 + BK_P_EQ_B1_FREQ;
 constexpr ParamID bypass = 0;
-using Stereo = std::array<std::array<float, frames>, 2>;
+struct Stereo : std::array<std::vector<float>, 2> {
+    Stereo() : array{std::vector<float>(frames), std::vector<float>(frames)} {}
+};
+
+int rackLatency(double sampleRate) {
+    return 4096 + int(sampleRate * .01) + std::max(8, int(std::round(sampleRate * .0015)));
+}
+
+Stereo delayed(const Stereo& source, int delay) {
+    Stereo output;
+    for (int ch = 0; ch < 2; ++ch)
+        std::copy_n(source[ch].begin(), frames - delay, output[ch].begin() + delay);
+    return output;
+}
 
 void require(bool ok, const std::string& message) {
     if (!ok) throw std::runtime_error(message);
@@ -60,8 +73,8 @@ void run(PlugProvider& plug) {
     require(component->activateBus(kAudio, kInput, 0, true) == kResultOk &&
             component->activateBus(kAudio, kOutput, 0, true) == kResultOk, "activate stereo buses");
     ProcessSetup setup{kOffline, kSample32, blockMax, rate};
-    require(processor->setupProcessing(setup) == kResultOk && processor->getLatencySamples() == 0,
-            "float32 setup, zero latency");
+    require(processor->setupProcessing(setup) == kResultOk && processor->getLatencySamples() == rackLatency(rate),
+            "float32 setup, fixed rack latency");
     require(component->setActive(true) == kResultOk && processor->setProcessing(true) == kResultOk, "start");
 
     Stereo input{}, output{};
@@ -80,7 +93,7 @@ void run(PlugProvider& plug) {
 
     constexpr int blocks[] = {128, 239, 1, 63, 256};
     constexpr int gainOffset = 23;
-    constexpr int bypassOffset = 187;
+    const int bypassAt = rackLatency(rate) + 187;
     for (int pos = 0, index = 0; pos < frames; ++index) {
         const auto n = std::min(blocks[index % 5], frames - pos);
         auto* l = baseline[0].data() + pos;
@@ -97,9 +110,9 @@ void run(PlugProvider& plug) {
             bk_chain_process(&chain, l, r, gainOffset);
             bk_chain_set_param(&chain, 1, BK_P_EQ_B1_GAIN, 18.);
             bk_chain_process(&chain, l + gainOffset, r + gainOffset, n - gainOffset);
-        } else if (index == 1) {
-            point(changes, bypass, bypassOffset, 1.);
-            bk_chain_process(&chain, l, r, bypassOffset);
+        } else {
+            bk_chain_process(&chain, l, r, n);
+            if (pos <= bypassAt && bypassAt < pos + n) point(changes, bypass, bypassAt - pos, 1.);
         }
         ProcessData data;
         data.processMode = kOffline;
@@ -114,9 +127,12 @@ void run(PlugProvider& plug) {
     double peakError{}, peakChange{};
     for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < frames; ++i) {
         require(std::isfinite(output[ch][i]), "finite output");
-        peakError = std::max(peakError, std::abs(double(output[ch][i]) - baseline[ch][i]));
-        peakChange = std::max(peakChange, std::abs(double(output[ch][i]) - input[ch][i]));
-        if (i >= blocks[0] + bypassOffset) require(output[ch][i] == input[ch][i], "exact dry bypass");
+        const int src = i - rackLatency(rate);
+        const float dry = src >= 0 ? input[ch][src] : 0.f;
+        const float expected = i >= bypassAt ? dry : src >= 0 ? baseline[ch][src] : 0.f;
+        peakError = std::max(peakError, std::abs(double(output[ch][i]) - expected));
+        peakChange = std::max(peakChange, std::abs(double(output[ch][i]) - dry));
+        if (i >= bypassAt) require(output[ch][i] == dry, "exact delay-aligned master bypass");
     }
     require(peakChange > .01 && peakError < 2e-6, "nontrivial EQ output matches the bare C chain");
     require(processor->setProcessing(false) == kResultOk && component->setActive(false) == kResultOk, "stop");
@@ -141,7 +157,7 @@ struct HostRack {
     IPtr<IComponent> component;
     IPtr<IEditController> controller;
     FUnknownPtr<IAudioProcessor> processor;
-    HostRack(const PlugProvider::PluginFactory& factory, const PlugProvider::ClassInfo& info)
+    HostRack(const PlugProvider::PluginFactory& factory, const PlugProvider::ClassInfo& info, double sampleRate = rate)
         : plug(factory, info) {
         require(plug.initialize(), "initialize rack");
         component = plug.getComponentPtr();
@@ -149,12 +165,12 @@ struct HostRack {
         processor = FUnknownPtr<IAudioProcessor>(component);
         require(component && controller && processor, "rack interfaces available");
         auto stereo = SpeakerArr::kStereo;
-        ProcessSetup setup{kOffline, kSample32, blockMax, rate};
+        ProcessSetup setup{kOffline, kSample32, blockMax, sampleRate};
         require(processor->setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk &&
                 component->activateBus(kAudio, kInput, 0, true) == kResultOk &&
                 component->activateBus(kAudio, kOutput, 0, true) == kResultOk &&
-                processor->setupProcessing(setup) == kResultOk && processor->getLatencySamples() == 0,
-                "prepare stereo rack");
+                processor->setupProcessing(setup) == kResultOk && processor->getLatencySamples() == rackLatency(sampleRate),
+                "prepare stereo rack with fixed latency");
     }
     void state(MemoryStream& stream) {
         seekStart(stream);
@@ -162,7 +178,7 @@ struct HostRack {
         seekStart(stream);
         require(controller->setComponentState(&stream) == kResultOk, "load generic controls");
     }
-    Stereo render(Stereo& input, ParameterChanges* changes = nullptr) {
+    Stereo render(Stereo& input, ParameterChanges* changes = nullptr, int changeBlock = 0) {
         Stereo output{};
         require(component->setActive(true) == kResultOk && processor->setProcessing(true) == kResultOk, "start rack");
         for (int pos = 0; pos < frames; pos += blockMax) {
@@ -172,14 +188,22 @@ struct HostRack {
             in.numChannels = out.numChannels = 2;
             in.channelBuffers32 = src;
             out.channelBuffers32 = dst;
+            const auto size = std::min(blockMax, frames - pos);
+            for (int ch = 0; ch < 2; ++ch)
+                if (std::all_of(src[ch], src[ch] + size, [](float v) { return v == 0.f; }))
+                    in.silenceFlags |= uint64{1} << ch;
             ProcessData data;
             data.processMode = kOffline;
             data.numSamples = std::min(blockMax, frames - pos);
             data.numInputs = data.numOutputs = 1;
             data.inputs = &in;
             data.outputs = &out;
-            data.inputParameterChanges = pos == 0 ? changes : nullptr;
+            data.inputParameterChanges = pos == changeBlock ? changes : nullptr;
             require(processor->process(data) == kResultOk, "render rack block");
+            for (int ch = 0; ch < 2; ++ch)
+                if (out.silenceFlags & (uint64{1} << ch))
+                    require(std::all_of(dst[ch], dst[ch] + size, [](float v) { return v == 0.f; }),
+                            "silence flags never discard delayed samples");
         }
         require(processor->setProcessing(false) == kResultOk && component->setActive(false) == kResultOk, "stop rack");
         return output;
@@ -227,16 +251,13 @@ void rackSmoke(const PlugProvider::PluginFactory& factory, const PlugProvider::C
     require(ctl->getParamNormalized(gain) == 1. && difference(rack.render(input), input) > .01, "legacy gain recalled and processed");
     int admitted = 0;
     for (int type = 0; type < BK_FX_COUNT; ++type) {
-        const bool supported = type != BK_FX_LIMITER && type != BK_FX_PITCH;
         for (int key : {mixKey, rankKey, enableKey})
-            require(bool(ids.erase(fxId(type, key))) == supported, "rack slot control exposure");
+            require(ids.erase(fxId(type, key)) == 1, "rack slot control exposure");
         for (int key = 0; key < bk_effect_param_count(type); ++key) {
-            const bool deferred = (type == BK_FX_COMP && key == BK_P_COMP_LOOKAHEAD) ||
-                (type == BK_FX_VOCODER && key == BK_P_VOCODER_SOURCE) ||
+            const bool deferred = (type == BK_FX_VOCODER && key == BK_P_VOCODER_SOURCE) ||
                 (type == BK_FX_TALKBOX && key == BK_P_TALKBOX_SOURCE);
-            require(bool(ids.erase(fxId(type, key))) == (supported && !deferred), "effect parameter exposure");
+            require(bool(ids.erase(fxId(type, key))) == !deferred, "effect parameter exposure");
         }
-        if (!supported) continue;
         ++admitted;
         // Each trial replaces the whole state; test legacy defaults separately below.
         if (type != BK_FX_EQ) {
@@ -247,18 +268,17 @@ void rackSmoke(const PlugProvider::PluginFactory& factory, const PlugProvider::C
         }
     }
     ids.erase(bypass);
-    require(admitted == 20 && ids.empty(), "exactly the supported 20-module schema");
+    require(admitted == 22 && ids.empty(), "exactly the supported 22-module schema");
     rack.state(legacy);
     for (int type = 0; type < BK_FX_COUNT; ++type)
-        if (type != BK_FX_LIMITER && type != BK_FX_PITCH)
-            require(ctl->getParamNormalized(fxId(type, enableKey)) == (type == BK_FX_EQ ? 1. : 0.), "legacy rack enable defaults");
+        require(ctl->getParamNormalized(fxId(type, enableKey)) == (type == BK_FX_EQ ? 1. : 0.), "legacy rack enable defaults");
 
     constexpr auto distEnabled = fxId(BK_FX_DIST, enableKey);
     constexpr auto distRank = fxId(BK_FX_DIST, rankKey);
     constexpr auto distMix = fxId(BK_FX_DIST, mixKey);
     constexpr auto eqRank = fxId(BK_FX_EQ, rankKey);
     MemoryStream seed, saved;
-    writeState(seed, {{gain, 1.}, {distEnabled, 1.}, {distRank, 2. / 255}, {eqRank, 5. / 255}, {distMix, .39}});
+    writeState(seed, {{gain, 1.}, {distEnabled, 1.}, {distRank, 0.}, {eqRank, 1. / 255}, {distMix, .39}});
     HostRack original(factory, info);
     original.state(seed);
     const auto wet = original.render(input);
@@ -266,7 +286,7 @@ void rackSmoke(const PlugProvider::PluginFactory& factory, const PlugProvider::C
     HostRack recalled(factory, info);
     recalled.state(saved);
     require(recalled.controller->getParamNormalized(distEnabled) == 1. &&
-            recalled.controller->getParamNormalized(distRank) == 2. / 255 &&
+            recalled.controller->getParamNormalized(eqRank) == 1. / 255 &&
             recalled.controller->getParamNormalized(distMix) == .39 &&
             difference(wet, recalled.render(input)) == 0., "fresh instance recalls rack controls and audio exactly");
 
@@ -296,7 +316,7 @@ void rackSmoke(const PlugProvider::PluginFactory& factory, const PlugProvider::C
     auto native = input;
     for (int pos = 0; pos < frames; pos += blockMax)
         bk_chain_process(&chain, native[0].data() + pos, native[1].data() + pos, std::min(blockMax, frames - pos));
-    const auto error = difference(wet, native);
+    const auto error = difference(wet, delayed(native, rackLatency(rate)));
     require(error < 2e-6, "reordered partial-wet rack matches C chain, including first block");
     HostRack swapped(factory, info);
     swapped.state(seed);
@@ -306,8 +326,69 @@ void rackSmoke(const PlugProvider::PluginFactory& factory, const PlugProvider::C
     MemoryStream dry;
     writeState(dry, {{fxId(BK_FX_EQ, enableKey), 0.}});
     swapped.state(dry);
-    require(difference(swapped.render(input), input) == 0., "disabling every slot returns exact dry audio");
+    require(difference(swapped.render(input), delayed(input, rackLatency(rate))) == 0., "disabled rack returns exact delay-aligned dry audio");
     std::cout << admitted << " modules, legacy EQ, fresh rack recall and reordered C-chain parity (max error " << error << ") passed\n";
+}
+// A dominant marker on each side at a different input frame proves both timing
+// and channel routing. Pitch/formant at unity is not bit-transparent, so assert
+// its peak rather than mistaking spectral side lobes for transport delay.
+void checkPeaks(const Stereo& signal, int latency, int startL, int startR, int from = 0, int to = frames) {
+    for (int ch = 0; ch < 2; ++ch) {
+        for (const auto x : signal[ch]) require(std::isfinite(x), "latency test remains finite");
+        const auto peak = std::max_element(signal[ch].begin() + from, signal[ch].begin() + to,
+            [](float a, float b) { return std::abs(a) < std::abs(b); });
+        require(peak - signal[ch].begin() == latency + (ch == 0 ? startL : startR) && std::abs(*peak) > .005f,
+                "stereo impulse matches reported latency");
+    }
+}
+
+void latencySmoke(const PlugProvider::PluginFactory& factory, const PlugProvider::ClassInfo& info) {
+    constexpr auto eqOn = fxId(BK_FX_EQ, enableKey), compOn = fxId(BK_FX_COMP, enableKey);
+    constexpr auto limitOn = fxId(BK_FX_LIMITER, enableKey), pitchOn = fxId(BK_FX_PITCH, enableKey);
+    constexpr auto lookahead = fxId(BK_FX_COMP, BK_P_COMP_LOOKAHEAD);
+    constexpr auto quality = fxId(BK_FX_PITCH, BK_P_PITCH_QUALITY);
+    for (double sampleRate : {44100., 48000., 96000.}) {
+        HostRack rack(factory, info, sampleRate);
+        const int delay = rackLatency(sampleRate);
+        Stereo impulse;
+        impulse[0][173] = .11f;
+        impulse[1][217] = -.10f;
+        for (double mix : {0., .4, 1.}) {
+            for (int q = 0; q < 4; ++q) {
+                MemoryStream state;
+                writeState(state, {{eqOn, 0.}, {compOn, 1.}, {limitOn, 1.}, {pitchOn, 1.},
+                    {lookahead, q % 3 / 2.}, {quality, q / 3.},
+                    {fxId(BK_FX_COMP, mixKey), mix}, {fxId(BK_FX_LIMITER, mixKey), mix},
+                    {fxId(BK_FX_PITCH, mixKey), mix}});
+                rack.state(state);
+                const auto output = rack.render(impulse);
+                checkPeaks(output, delay, 173, 217);
+                if (mix == 0.) require(difference(output, delayed(impulse, delay)) == 0., "0% wet is exact aligned dry");
+                require(rack.processor->getLatencySamples() == delay, "host PDC is invariant to state changes");
+            }
+        }
+        // Live latency-setting changes must neither drop impulses nor create
+        // uncompensated copies. The first impulse is in flight when the controls change.
+        constexpr int change = 1024;
+        constexpr int secondL = 7041, secondR = 7079;
+        impulse[0][secondL] = .11f;
+        impulse[1][secondR] = -.10f;
+        MemoryStream base;
+        writeState(base, {{eqOn, 0.}, {compOn, 1.}, {pitchOn, 1.}, {quality, 0.}, {lookahead, 0.}});
+        rack.state(base);
+        ParameterChanges changes;
+        point(changes, quality, 9, 1.);
+        point(changes, lookahead, 9, 1.);
+        const auto output = rack.render(impulse, &changes, change);
+        checkPeaks(output, delay, 173, 217, 0, 6500);
+        checkPeaks(output, delay, secondL, secondR, 6500);
+        require(rack.processor->getLatencySamples() == delay, "automated latency controls keep host PDC fixed");
+        MemoryStream bypassed;
+        writeState(bypassed, {{bypass, 1.}, {compOn, 1.}, {limitOn, 1.}, {pitchOn, 1.}});
+        rack.state(bypassed);
+        require(difference(rack.render(impulse), delayed(impulse, delay)) == 0., "master bypass matches reported PDC");
+    }
+    std::cout << "Fixed stereo PDC at 44.1/48/96 kHz: all pitch sizes, compressor lookahead, limiter, wet/dry and live edits passed\n";
 }
 } // namespace
 
@@ -325,6 +406,7 @@ int main(int argc, char** argv) {
             PlugProvider plug(module->getFactory(), info);
             run(plug);
             rackSmoke(module->getFactory(), info);
+            latencySmoke(module->getFactory(), info);
             return 0;
         }
         throw std::runtime_error("no audio effect class");

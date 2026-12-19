@@ -232,39 +232,40 @@ int bk_chain_read_slot_meters(const bk_chain *c, double *out, int offset) {
 
 /* --- audio -------------------------------------------------------------- */
 
-void bk_chain_process(bk_chain *c, float *l, float *r, int frames) {
-  float *wet_l = c->wet_l;
-  float *wet_r = c->wet_r;
-  int s, i;
+void bk_chain_process_slot(bk_slot *slot, float *wet_l, float *wet_r,
+                           float *l, float *r, int frames) {
+  int i;
+  if (slot->bypassed) return;
 
-  for (s = 0; s < c->n_slots; s++) {
-    bk_slot *slot = &c->slots[s];
-    if (slot->bypassed) continue;
+  for (i = 0; i < frames; i++) {
+    wet_l[i] = l[i];
+    wet_r[i] = r[i];
+  }
 
+  slot->vt->process(slot->effect, wet_l, wet_r, frames);
+
+  if (bk_smoother_settled(&slot->mix) && slot->mix.value >= 0.9999) {
+    /* The fast path does not advance the smoother — there is no mix.next()
+       in the JS branch either. A settled smoother would not move anyway, but
+       the asymmetry is visible the instant the mix leaves 1, so it is
+       reproduced rather than tidied. */
     for (i = 0; i < frames; i++) {
-      wet_l[i] = l[i];
-      wet_r[i] = r[i];
+      l[i] = wet_l[i];
+      r[i] = wet_r[i];
     }
-
-    slot->vt->process(slot->effect, wet_l, wet_r, frames);
-
-    if (bk_smoother_settled(&slot->mix) && slot->mix.value >= 0.9999) {
-      /* The fast path does not advance the smoother — there is no mix.next()
-         in the JS branch either. A settled smoother would not move anyway, but
-         the asymmetry is visible the instant the mix leaves 1, so it is
-         reproduced rather than tidied. */
-      for (i = 0; i < frames; i++) {
-        l[i] = wet_l[i];
-        r[i] = wet_r[i];
-      }
-    } else {
-      for (i = 0; i < frames; i++) {
-        const double m = bk_smoother_next(&slot->mix);
-        /* Term order is the JS's: dry * (1 - m) + wet * m. Doubles in, float32
-           out, because L/R and the scratch are Float32Array on both sides. */
-        l[i] = (float)((double)l[i] * (1.0 - m) + (double)wet_l[i] * m);
-        r[i] = (float)((double)r[i] * (1.0 - m) + (double)wet_r[i] * m);
-      }
+  } else {
+    for (i = 0; i < frames; i++) {
+      const double m = bk_smoother_next(&slot->mix);
+      /* Term order is the JS's: dry * (1 - m) + wet * m. Doubles in, float32
+         out, because L/R and the scratch are Float32Array on both sides. */
+      l[i] = (float)((double)l[i] * (1.0 - m) + (double)wet_l[i] * m);
+      r[i] = (float)((double)r[i] * (1.0 - m) + (double)wet_r[i] * m);
     }
   }
+}
+
+void bk_chain_process(bk_chain *c, float *l, float *r, int frames) {
+  int s;
+  for (s = 0; s < c->n_slots; s++)
+    bk_chain_process_slot(&c->slots[s], c->wet_l, c->wet_r, l, r, frames);
 }

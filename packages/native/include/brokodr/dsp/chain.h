@@ -207,6 +207,10 @@ int bk_chain_read_slot_meters(const bk_chain *c, double *out, int offset);
  * into scratch, and is crossfaded back in. The settled fully-wet case skips the
  * crossfade entirely, which is the common path and saves a pass over the block.
  */
+/* Same uncompensated stage as bk_chain_process, for hosts that interleave
+ * their own delay-aligned stages. Scratch must hold `frames` samples per side. */
+void bk_chain_process_slot(bk_slot *slot, float *wet_l, float *wet_r,
+                           float *l, float *r, int frames);
 void bk_chain_process(bk_chain *c, float *l, float *r, int frames);
 
 #ifdef __cplusplus

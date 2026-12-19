@@ -1,4 +1,6 @@
 #include "brokodr/dsp/effect-registry.h"
+#include "brokodr/dsp/dynamics.h"
+#include "brokodr/dsp/spectral.h"
 #include "base/source/fstreamer.h"
 #include "pluginterfaces/base/ustring.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
@@ -65,7 +67,6 @@ int indexFor(ParamID id) {
 }
 ParamID idFor(int i) { return i == 0 ? bypassId : rack[i - 1].id; }
 constexpr int slotFor(int type) { return type + 1; }
-constexpr int enabledIndex(int type) { return lookup[slotFor(type) * 256 + enableKey]; }
 static_assert(lookup[eqBase + BK_P_EQ_COUNT - 1] == BK_P_EQ_COUNT);
 
 const Values& defaults() {
@@ -152,6 +153,25 @@ public:
     }
 };
 
+using Frame = std::array<float, 2>;
+
+// Integer stereo ring. Capacity and history are instance-owned and allocated
+// only in setupProcessing. A zero delay reads back the sample just written.
+class Delay {
+public:
+    void prepare(int maximum) { data.resize(size_t(maximum) + 1); reset(); }
+    void reset() { std::fill(data.begin(), data.end(), Frame{}); cursor = 0; }
+    Frame tick(Frame in, size_t samples) {
+        data[cursor] = in;
+        const auto read = cursor >= samples ? cursor - samples : data.size() + cursor - samples;
+        if (++cursor == data.size()) cursor = 0;
+        return data[read];
+    }
+private:
+    std::vector<Frame> data;
+    size_t cursor{};
+};
+
 class Processor final : public AudioEffect {
 public:
     Processor() {
@@ -177,13 +197,14 @@ public:
             !std::isfinite(setup.sampleRate) || setup.sampleRate < 8000. || setup.sampleRate > 768000. ||
             canProcessSampleSize(setup.symbolicSampleSize) != kResultTrue) return kResultFalse;
         try {
+            latency = 0;
             chain.n_slots = 0;
             wetL.resize(setup.maxSamplesPerBlock);
             wetR.resize(setup.maxSamplesPerBlock);
             if (bk_chain_init(&chain, setup.sampleRate, setup.maxSamplesPerBlock, BK_FX_COUNT,
                               wetL.data(), wetR.data()) != 0) return kResultFalse;
+            int total = 0;
             for (int type = 0; type < BK_FX_COUNT; ++type) {
-                if (!enabledIndex(type)) continue;
                 auto& fx = effects[type];
                 fx.instance.reset(std::calloc(1, bk_effect_size(type)));
                 if (!fx.instance) throw std::bad_alloc();
@@ -192,7 +213,16 @@ public:
                                                   setup.sampleRate, setup.maxSamplesPerBlock);
                 const bk_slot_spec spec{slotFor(type), type, BK_CHAIN_APPEND, 1., 1, fx.instance.get(), vt};
                 if (!bk_chain_add(&chain, &spec)) { chain.n_slots = 0; return kResultFalse; }
+                fx.budget = fixedBudget(type, setup.sampleRate);
+                if (fx.budget) {
+                    fx.dry.prepare(fx.budget);
+                    fx.wet.prepare(fx.budget);
+                    total += fx.budget;
+                }
             }
+            masterDry.prepare(total);
+            bypassBlock.resize(setup.maxSamplesPerBlock);
+            latency = total;
         } catch (...) { chain.n_slots = 0; return kOutOfMemory; }
         applied.fill(-1.);
         for (int i = 0; i < count; ++i) apply(i, values[i].load(std::memory_order_relaxed));
@@ -205,13 +235,19 @@ public:
             for (int i = 0; i < count; ++i) apply(i, values[i].load(std::memory_order_relaxed));
             reorder();
             bk_chain_panic(&chain);
+            masterDry.reset();
+            for (auto& fx : effects) {
+                fx.dry.reset();
+                fx.wet.reset();
+                fx.transition = 0;
+            }
             snapMixes();
         }
         return AudioEffect::setActive(state);
     }
     tresult PLUGIN_API setProcessing(TBool) override { return kResultOk; }
     tresult PLUGIN_API canProcessSampleSize(int32 size) override { return size == kSample32 ? kResultTrue : kResultFalse; }
-    uint32 PLUGIN_API getLatencySamples() override { return 0; }
+    uint32 PLUGIN_API getLatencySamples() override { return latency; }
     uint32 PLUGIN_API getTailSamples() override { return kInfiniteTail; } // IIR response decays, not a finite FIR
 
     tresult PLUGIN_API getState(IBStream* state) override {
@@ -261,7 +297,7 @@ public:
                 if (cursors[active].queue) ++active;
             }
         }
-        for (int i = 0; i < count; ++i) apply(i, values[i].load(std::memory_order_relaxed));
+        for (int i = 0; i < count; ++i) apply(i, values[i].load(std::memory_order_relaxed), true);
         const bool hasAudio = data.numSamples && data.numInputs == 1 && data.numOutputs == 1 && data.inputs &&
             data.outputs && data.inputs[0].numChannels == 2 && data.outputs[0].numChannels == 2 &&
             data.inputs[0].channelBuffers32 && data.outputs[0].channelBuffers32;
@@ -289,7 +325,7 @@ public:
                 auto& c = cursors[i];
                 while (c.queue && c.offset <= pos) {
                     values[c.index].store(c.value, std::memory_order_relaxed);
-                    apply(c.index, c.value);
+                    apply(c.index, c.value, true);
                     advance(c);
                 }
                 if (!c.queue) { c = cursors[--active]; continue; }
@@ -298,13 +334,13 @@ public:
             }
             reorder();
             if (pos == data.numSamples) break;
-            if (hasAudio && applied[0] < .5) {
+            if (hasAudio) {
                 auto** out = data.outputs[0].channelBuffers32;
-                bk_chain_process(&chain, out[0] + pos, out[1] + pos, next - pos);
+                render(out[0] + pos, out[1] + pos, next - pos);
             }
             pos = next;
         }
-        // The EQ can ring on silent input. Flag only channels whose entire output is zero.
+        // The rack can have tails or buffered audio on silent input. Flag only channels whose entire output is zero.
         if (hasAudio && silentInputs) {
             auto& out = data.outputs[0];
             for (int ch = 0; ch < 2; ++ch) {
@@ -324,29 +360,100 @@ private:
             bk_smoother_reset(&slot.mix, slot.mix_target);
         }
     }
-    void apply(int i, double v) {
+    static constexpr int fadeSamples = 64;
+    static int fixedBudget(int type, double rate) {
+        switch (type) {
+        case BK_FX_COMP: return bk_compressor_max_latency(rate);
+        case BK_FX_LIMITER: return bk_limiter_latency(rate);
+        case BK_FX_PITCH: return BK_PV_MAX_FFT;
+        default: return 0;
+        }
+    }
+    static int actualDelay(const bk_slot& slot) {
+        switch (slot.type) {
+        case BK_FX_COMP: return bk_compressor_latency(static_cast<const bk_compressor*>(slot.effect));
+        case BK_FX_LIMITER: return static_cast<const bk_limiter*>(slot.effect)->lookahead;
+        case BK_FX_PITCH: return bk_pitch_formant_latency(static_cast<const bk_pitch_formant*>(slot.effect));
+        default: return 0;
+        }
+    }
+    void apply(int i, double v, bool live = false) {
         if (!chain.n_slots || v == applied[i]) return;
-        if (i == 0) {
-            if (v >= .5 && applied[0] >= 0. && applied[0] < .5) {
-                for (int slot = 0; slot < chain.n_slots; ++slot) {
-                    auto& fx = chain.slots[slot];
-                    if (!fx.bypassed) fx.vt->reset(fx.effect);
-                }
-            }
-        } else {
+        if (i != 0) {
             const auto& p = rack[i - 1];
             const int id = slotFor(p.type);
             if (p.key == mixKey) bk_chain_set_mix(&chain, id, v);
             else if (p.key == enableKey) {
-                // Enabling/disabling never constructs a DSP object or allocates.
                 auto* slot = bk_chain_find(&chain, id);
-                if (slot && slot->bypassed != (v < .5)) bk_chain_set_bypass(&chain, id, v < .5);
+                if (slot && slot->bypassed != (v < .5)) {
+                    bk_chain_set_bypass(&chain, id, v < .5);
+                    auto& fx = effects[p.type];
+                    if (live && !slot->bypassed && fx.budget) {
+                        fx.wet.reset();
+                        fx.transition = fx.budget + fadeSamples;
+                    }
+                }
             } else if (p.key == rankKey) {
                 ranks[p.type] = int(p.plain(v));
                 orderDirty = true;
+            } else if ((p.type == BK_FX_PITCH && p.key == BK_P_PITCH_QUALITY) ||
+                       (p.type == BK_FX_COMP && p.key == BK_P_COMP_LOOKAHEAD)) {
+                auto* slot = bk_chain_find(&chain, id);
+                const int before = actualDelay(*slot);
+                bk_chain_set_param(&chain, id, p.key, p.plain(v));
+                if (live && !slot->bypassed && before != actualDelay(*slot)) {
+                    auto& fx = effects[p.type];
+                    slot->vt->reset(slot->effect);
+                    fx.wet.reset();
+                    fx.transition = fx.budget + fadeSamples;
+                }
             } else bk_chain_set_param(&chain, id, p.key, p.plain(v));
         }
         applied[i] = v;
+    }
+    void render(float* l, float* r, int n) {
+        // Keep both paths primed so DAW bypass never moves the audio in time.
+        const bool bypassed = applied[0] >= .5;
+        for (int i = 0; i < n; ++i) {
+            const auto dry = masterDry.tick({l[i], r[i]}, latency);
+            if (bypassed) bypassBlock[i] = dry;
+        }
+        for (int s = 0; s < chain.n_slots; ++s) {
+            auto& slot = chain.slots[s];
+            auto& fx = effects[slot.type];
+            if (!fx.budget) {
+                bk_chain_process_slot(&slot, wetL.data(), wetR.data(), l, r, n);
+                continue;
+            }
+            if (slot.bypassed) {
+                for (int i = 0; i < n; ++i) {
+                    const auto dry = fx.dry.tick({l[i], r[i]}, fx.budget);
+                    l[i] = dry[0]; r[i] = dry[1];
+                }
+                continue;
+            }
+            std::copy_n(l, n, wetL.data());
+            std::copy_n(r, n, wetR.data());
+            slot.vt->process(slot.effect, wetL.data(), wetR.data(), n);
+            const auto pad = fx.budget - actualDelay(slot);
+            const bool full = bk_smoother_settled(&slot.mix) && slot.mix.value >= .9999;
+            for (int i = 0; i < n; ++i) {
+                const auto dry = fx.dry.tick({l[i], r[i]}, fx.budget);
+                const auto wet = fx.wet.tick({wetL[i], wetR[i]}, pad);
+                double mix = full ? 1. : bk_smoother_next(&slot.mix);
+                if (fx.transition > 0) {
+                    // Fall back to aligned dry while new lookahead history fills;
+                    // fade in wet without asking the host to restart its PDC.
+                    mix *= std::max(0, fadeSamples + 1 - fx.transition) / double(fadeSamples);
+                    --fx.transition;
+                }
+                l[i] = mix == 0. ? dry[0] : mix == 1. ? wet[0] : float(dry[0] * (1. - mix) + wet[0] * mix);
+                r[i] = mix == 0. ? dry[1] : mix == 1. ? wet[1] : float(dry[1] * (1. - mix) + wet[1] * mix);
+            }
+        }
+        if (bypassed) for (int i = 0; i < n; ++i) {
+            l[i] = bypassBlock[i][0]; r[i] = bypassBlock[i][1];
+        }
     }
     void reorder() {
         if (!orderDirty) return;
@@ -366,11 +473,16 @@ private:
     struct EffectMemory {
         std::unique_ptr<void, decltype(&std::free)> instance{nullptr, &std::free};
         std::vector<float> storage;
+        Delay dry, wet;
+        int budget{}, transition{};
     };
     bk_chain chain{};
     std::array<EffectMemory, BK_FX_COUNT> effects;
     std::array<int, BK_FX_COUNT> ranks{};
     bool orderDirty{};
+    uint32 latency{};
+    Delay masterDry;
+    std::vector<Frame> bypassBlock;
     std::vector<float> wetL, wetR;
     std::array<std::atomic<double>, count> values{};
     Values applied = defaults();
@@ -381,7 +493,7 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 BEGIN_FACTORY_DEF("Bro.Kodr", "https://github.com/chewwwy/brokodr", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(BroKodr::processorId), PClassInfo::kManyInstances,
-           kVstAudioEffectClass, "Bro.Kodr", Vst::kDistributable, "Fx", "0.2.0", kVstVersionString, BroKodr::Processor::create)
+           kVstAudioEffectClass, "Bro.Kodr", Vst::kDistributable, "Fx", "0.3.0", kVstVersionString, BroKodr::Processor::create)
 DEF_CLASS2(INLINE_UID_FROM_FUID(BroKodr::controllerId), PClassInfo::kManyInstances,
-           kVstComponentControllerClass, "Bro.Kodr Controller", 0, "", "0.2.0", kVstVersionString, BroKodr::Controller::create)
+           kVstComponentControllerClass, "Bro.Kodr Controller", 0, "", "0.3.0", kVstVersionString, BroKodr::Controller::create)
 END_FACTORY

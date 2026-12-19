@@ -17,13 +17,12 @@ const labelRef = options => {
 };
 const raw = (name, unit, min, max, def, decimals, steps, log, options = []) =>
   [utf16(name), utf16(unit), min, max, def, decimals, steps, log, labelRef(options)];
-// These parameters need host delay compensation or an external carrier bus.
-const deferred = { comp: ['lookahead'], vocoder: ['source'], talkbox: ['source'] };
+// External carriers require an auxiliary input bus.
+const deferred = { vocoder: ['source'], talkbox: ['source'] };
 const rows = [];
 for (const [type, bank] of types) {
   const fx = EFFECTS[type.toLowerCase()];
   if (!fx || fx.params.length > 253) throw new Error(`Invalid bank ${type}`);
-  if (type === 'PITCH' || type === 'LIMITER') continue; // Banks reserved.
   const base = bank * 256;
   const add = (index, key, fields) => rows.push(`    {${base + index}, BK_FX_${type}, ${key}, ${fields.join(', ')}},`);
   fx.params.forEach((p, i) => {

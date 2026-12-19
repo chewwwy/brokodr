@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(BroKodrVST3 VERSION 0.2.0 LANGUAGES C CXX)
+project(BroKodrVST3 VERSION 0.3.0 LANGUAGES C CXX)
 
 set(VST3_SDK_ROOT "" CACHE PATH "Steinberg VST3 SDK checkout with submodules")
 if(NOT EXISTS "${VST3_SDK_ROOT}/public.sdk/source/vst/vstaudioeffect.h")

@@ -121,6 +121,14 @@ static double comp_curve(const bk_compressor *c, double x) {
   return x;
 }
 
+int bk_compressor_latency(const bk_compressor *c) {
+  return js_to_int32(c->lookahead_ms * 0.001 * c->sr);
+}
+
+int bk_compressor_max_latency(double sample_rate) {
+  return js_to_int32(10.0 * 0.001 * sample_rate);
+}
+
 void bk_compressor_process(bk_compressor *c, float *l, float *r, int frames) {
   int i, la;
   double max_gr = 0.0;
@@ -129,7 +137,7 @@ void bk_compressor_process(bk_compressor *c, float *l, float *r, int frames) {
     const double rel = bk_smoother_next(&c->release);
     comp_recalc(c, atk, rel);
   }
-  la = js_to_int32(c->lookahead_ms * 0.001 * c->sr);
+  la = bk_compressor_latency(c);
 
   for (i = 0; i < frames; i++) {
     const double xl = (double)l[i];
@@ -180,15 +188,15 @@ const bk_effect_vt bk_compressor_vt = {comp_vt_process, comp_vt_reset, comp_vt_s
 
 /* --- Limiter -------------------------------------------------------------- */
 
-static int limiter_lookahead(double sample_rate) { return (int)bk_max(8.0, js_round(sample_rate * 0.0015)); }
+int bk_limiter_latency(double sample_rate) { return (int)bk_max(8.0, js_round(sample_rate * 0.0015)); }
 
 size_t bk_limiter_storage_floats(double sample_rate) {
-  const int n = limiter_lookahead(sample_rate);
+  const int n = bk_limiter_latency(sample_rate);
   return 2u * (size_t)bk_delay_line_size((double)n + 8.0) + (size_t)n;
 }
 
 void bk_limiter_init(bk_limiter *m, double sample_rate, float *storage) {
-  const int n = limiter_lookahead(sample_rate);
+  const int n = bk_limiter_latency(sample_rate);
   const int line = bk_delay_line_size((double)n + 8.0);
   int k;
   m->sr = sample_rate;

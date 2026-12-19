@@ -4,18 +4,19 @@ constexpr const char16_t* choices1[] = {u"Off", u"On"};
 constexpr const char16_t* choices2[] = {u"Peak", u"RMS"};
 constexpr const char16_t* choices3[] = {u"Tanh", u"Tube", u"Fold", u"Clip", u"Diode", u"Fuzz"};
 constexpr const char16_t* choices4[] = {u"Post LP", u"Pre LP"};
-constexpr const char16_t* choices5[] = {u"Saw", u"Square", u"Pulse", u"Supersaw", u"Noise"};
-constexpr const char16_t* choices6[] = {u"Saw", u"Square", u"Pulse", u"Dual Saw", u"Sub + Saw", u"Noise"};
-constexpr const char16_t* choices7[] = {u"1", u"2", u"3"};
-constexpr const char16_t* choices8[] = {u"Sine", u"Triangle", u"Saw", u"Square", u"S&H"};
-constexpr const char16_t* choices9[] = {u"1", u"2", u"3", u"4", u"5", u"6", u"7", u"8"};
-constexpr const char16_t* choices10[] = {u"Tremolo", u"Auto-Pan"};
-constexpr const char16_t* choices11[] = {u"Sine", u"Triangle", u"Saw", u"Square"};
-constexpr const char16_t* choices12[] = {u"Ring", u"AM"};
-constexpr const char16_t* choices13[] = {u"Free", u"1/1", u"1/2", u"1/4", u"1/8", u"1/16", u"1/4T", u"1/8T", u"1/8D", u"1/16D"};
-constexpr const char16_t* choices14[] = {u"Telephone", u"AM Radio", u"Megaphone", u"Walkie-Talkie", u"Cassette", u"Vinyl", u"Intercom", u"Lo-Fi Tape"};
-constexpr const char16_t* choices15[] = {u"1/beat", u"2", u"3", u"4", u"5", u"6", u"7", u"8"};
-constexpr const char16_t* choices16[] = {u"White", u"Pink", u"Brown"};
+constexpr const char16_t* choices5[] = {u"512 / Fast", u"1024 / Normal", u"2048 / High", u"4096 / Best"};
+constexpr const char16_t* choices6[] = {u"Saw", u"Square", u"Pulse", u"Supersaw", u"Noise"};
+constexpr const char16_t* choices7[] = {u"Saw", u"Square", u"Pulse", u"Dual Saw", u"Sub + Saw", u"Noise"};
+constexpr const char16_t* choices8[] = {u"1", u"2", u"3"};
+constexpr const char16_t* choices9[] = {u"Sine", u"Triangle", u"Saw", u"Square", u"S&H"};
+constexpr const char16_t* choices10[] = {u"1", u"2", u"3", u"4", u"5", u"6", u"7", u"8"};
+constexpr const char16_t* choices11[] = {u"Tremolo", u"Auto-Pan"};
+constexpr const char16_t* choices12[] = {u"Sine", u"Triangle", u"Saw", u"Square"};
+constexpr const char16_t* choices13[] = {u"Ring", u"AM"};
+constexpr const char16_t* choices14[] = {u"Free", u"1/1", u"1/2", u"1/4", u"1/8", u"1/16", u"1/4T", u"1/8T", u"1/8D", u"1/16D"};
+constexpr const char16_t* choices15[] = {u"Telephone", u"AM Radio", u"Megaphone", u"Walkie-Talkie", u"Cassette", u"Vinyl", u"Intercom", u"Lo-Fi Tape"};
+constexpr const char16_t* choices16[] = {u"1/beat", u"2", u"3", u"4", u"5", u"6", u"7", u"8"};
+constexpr const char16_t* choices17[] = {u"White", u"Pink", u"Brown"};
 constexpr Param rack[] = {
     {256, BK_FX_EQ, 0, u"High Pass HP Freq", u"Hz", 20, 1000, 20, 0, 0, true, nullptr},
     {257, BK_FX_EQ, 1, u"High Pass Slope", u"", 0, 3, 0, 0, 3, false, choices0},
@@ -45,9 +46,15 @@ constexpr Param rack[] = {
     {516, BK_FX_COMP, 4, u"Compressor Knee", u"dB", 0, 24, 6, 1, 0, false, nullptr},
     {517, BK_FX_COMP, 5, u"Compressor Makeup", u"dB", -12, 24, 0, 1, 0, false, nullptr},
     {518, BK_FX_COMP, 6, u"Compressor Detector", u"", 0, 1, 0, 0, 1, false, choices2},
+    {519, BK_FX_COMP, 7, u"Compressor Lookahead", u"ms", 0, 10, 0, 1, 0, false, nullptr},
     {765, BK_FX_COMP, mixKey, u"Compressor Mix", u"%", 0, 100, 100, 1, 0, false, nullptr},
     {766, BK_FX_COMP, rankKey, u"Compressor Order", u"", 1, 256, 2, 0, 255, false, nullptr},
     {767, BK_FX_COMP, enableKey, u"Compressor Enabled", u"", 0, 1, 0, 0, 1, false, choices1},
+    {768, BK_FX_LIMITER, 0, u"Limiter Ceiling", u"dB", -24, 0, -0.3, 1, 0, false, nullptr},
+    {769, BK_FX_LIMITER, 1, u"Limiter Release", u"ms", 5, 500, 80, 0, 0, true, nullptr},
+    {1021, BK_FX_LIMITER, mixKey, u"Limiter Mix", u"%", 0, 100, 100, 1, 0, false, nullptr},
+    {1022, BK_FX_LIMITER, rankKey, u"Limiter Order", u"", 1, 256, 3, 0, 255, false, nullptr},
+    {1023, BK_FX_LIMITER, enableKey, u"Limiter Enabled", u"", 0, 1, 0, 0, 1, false, choices1},
     {1024, BK_FX_GATE, 0, u"Noise Gate Threshold", u"dB", -80, 0, -45, 1, 0, false, nullptr},
     {1025, BK_FX_GATE, 1, u"Noise Gate Range", u"dB", -90, 0, -60, 0, 0, false, nullptr},
     {1026, BK_FX_GATE, 2, u"Noise Gate Attack", u"ms", 0.1, 50, 1, 1, 0, true, nullptr},
@@ -95,8 +102,19 @@ constexpr Param rack[] = {
     {2301, BK_FX_CRUSH, mixKey, u"Bit Crusher Mix", u"%", 0, 100, 100, 1, 0, false, nullptr},
     {2302, BK_FX_CRUSH, rankKey, u"Bit Crusher Order", u"", 1, 256, 8, 0, 255, false, nullptr},
     {2303, BK_FX_CRUSH, enableKey, u"Bit Crusher Enabled", u"", 0, 1, 0, 0, 1, false, choices1},
+    {2304, BK_FX_PITCH, 0, u"Pitch / Formant Pitch", u"st", -24, 24, 0, 0, 48, false, nullptr},
+    {2305, BK_FX_PITCH, 1, u"Pitch / Formant Fine", u"ct", -100, 100, 0, 0, 0, false, nullptr},
+    {2306, BK_FX_PITCH, 2, u"Pitch / Formant Formant", u"st", -12, 12, 0, 1, 0, false, nullptr},
+    {2307, BK_FX_PITCH, 3, u"Pitch / Formant Preserve Formants", u"", 0, 1, 1, 0, 1, false, choices1},
+    {2308, BK_FX_PITCH, 4, u"Pitch / Formant Lifter", u"", 8, 120, 40, 0, 112, false, nullptr},
+    {2309, BK_FX_PITCH, 5, u"Pitch / Formant Quality", u"", 0, 3, 1, 0, 3, false, choices5},
+    {2310, BK_FX_PITCH, 6, u"Pitch / Formant Jitter", u"%", 0, 100, 0, 0, 0, false, nullptr},
+    {2311, BK_FX_PITCH, 7, u"Pitch / Formant Shimmer", u"%", 0, 100, 0, 0, 0, false, nullptr},
+    {2557, BK_FX_PITCH, mixKey, u"Pitch / Formant Mix", u"%", 0, 100, 100, 1, 0, false, nullptr},
+    {2558, BK_FX_PITCH, rankKey, u"Pitch / Formant Order", u"", 1, 256, 9, 0, 255, false, nullptr},
+    {2559, BK_FX_PITCH, enableKey, u"Pitch / Formant Enabled", u"", 0, 1, 0, 0, 1, false, choices1},
     {2560, BK_FX_VOCODER, 0, u"Vocoder Bands", u"", 4, 32, 20, 0, 28, false, nullptr},
-    {2561, BK_FX_VOCODER, 1, u"Vocoder Carrier", u"", 0, 4, 1, 0, 4, false, choices5},
+    {2561, BK_FX_VOCODER, 1, u"Vocoder Carrier", u"", 0, 4, 1, 0, 4, false, choices6},
     {2562, BK_FX_VOCODER, 2, u"Vocoder Carrier Pitch", u"Hz", 40, 800, 110, 1, 0, true, nullptr},
     {2563, BK_FX_VOCODER, 3, u"Vocoder Follow Voice", u"", 0, 1, 0, 0, 1, false, choices1},
     {2564, BK_FX_VOCODER, 4, u"Vocoder Range Low", u"Hz", 60, 500, 150, 0, 0, true, nullptr},
@@ -113,7 +131,7 @@ constexpr Param rack[] = {
     {2813, BK_FX_VOCODER, mixKey, u"Vocoder Mix", u"%", 0, 100, 100, 1, 0, false, nullptr},
     {2814, BK_FX_VOCODER, rankKey, u"Vocoder Order", u"", 1, 256, 10, 0, 255, false, nullptr},
     {2815, BK_FX_VOCODER, enableKey, u"Vocoder Enabled", u"", 0, 1, 0, 0, 1, false, choices1},
-    {2816, BK_FX_TALKBOX, 0, u"Talk Box Driver", u"", 0, 5, 0, 0, 5, false, choices6},
+    {2816, BK_FX_TALKBOX, 0, u"Talk Box Driver", u"", 0, 5, 0, 0, 5, false, choices7},
     {2817, BK_FX_TALKBOX, 1, u"Talk Box Driver Pitch", u"Hz", 40, 800, 110, 1, 0, true, nullptr},
     {2818, BK_FX_TALKBOX, 2, u"Talk Box Follow Voice", u"", 0, 1, 1, 0, 1, false, choices1},
     {2819, BK_FX_TALKBOX, 3, u"Talk Box Glide", u"ms", 0, 300, 40, 0, 0, false, nullptr},
@@ -131,7 +149,7 @@ constexpr Param rack[] = {
     {3072, BK_FX_CHORUS, 0, u"Chorus Rate", u"Hz", 0.01, 8, 0.4, 2, 0, true, nullptr},
     {3073, BK_FX_CHORUS, 1, u"Chorus Depth", u"", 0, 1, 0.4, 2, 0, false, nullptr},
     {3074, BK_FX_CHORUS, 2, u"Chorus Delay", u"ms", 1, 40, 12, 1, 0, false, nullptr},
-    {3075, BK_FX_CHORUS, 3, u"Chorus Voices", u"", 1, 3, 3, 0, 2, false, choices7},
+    {3075, BK_FX_CHORUS, 3, u"Chorus Voices", u"", 1, 3, 3, 0, 2, false, choices8},
     {3076, BK_FX_CHORUS, 4, u"Chorus Spread", u"", 0, 1, 1, 2, 0, false, nullptr},
     {3077, BK_FX_CHORUS, 5, u"Chorus Feedback", u"", -0.95, 0.95, 0, 2, 0, false, nullptr},
     {3325, BK_FX_CHORUS, mixKey, u"Chorus Mix", u"%", 0, 100, 50, 1, 0, false, nullptr},
@@ -144,32 +162,32 @@ constexpr Param rack[] = {
     {3332, BK_FX_FLANGER, 4, u"Flanger Invert", u"", 0, 1, 0, 0, 1, false, choices1},
     {3333, BK_FX_FLANGER, 5, u"Flanger Damp", u"Hz", 500, 20000, 8000, 0, 0, true, nullptr},
     {3334, BK_FX_FLANGER, 6, u"Flanger Stereo", u"", 0, 0.5, 0.25, 2, 0, false, nullptr},
-    {3335, BK_FX_FLANGER, 7, u"Flanger Shape", u"", 0, 4, 0, 0, 4, false, choices8},
+    {3335, BK_FX_FLANGER, 7, u"Flanger Shape", u"", 0, 4, 0, 0, 4, false, choices9},
     {3581, BK_FX_FLANGER, mixKey, u"Flanger Mix", u"%", 0, 100, 50, 1, 0, false, nullptr},
     {3582, BK_FX_FLANGER, rankKey, u"Flanger Order", u"", 1, 256, 13, 0, 255, false, nullptr},
     {3583, BK_FX_FLANGER, enableKey, u"Flanger Enabled", u"", 0, 1, 0, 0, 1, false, choices1},
     {3584, BK_FX_PHASER, 0, u"Phaser Rate", u"Hz", 0.01, 10, 0.3, 2, 0, true, nullptr},
     {3585, BK_FX_PHASER, 1, u"Phaser Depth", u"", 0, 1, 0.7, 2, 0, false, nullptr},
     {3586, BK_FX_PHASER, 2, u"Phaser Center", u"Hz", 100, 4000, 800, 0, 0, true, nullptr},
-    {3587, BK_FX_PHASER, 3, u"Phaser Stages", u"", 1, 8, 4, 0, 7, false, choices9},
+    {3587, BK_FX_PHASER, 3, u"Phaser Stages", u"", 1, 8, 4, 0, 7, false, choices10},
     {3588, BK_FX_PHASER, 4, u"Phaser Feedback", u"", -0.9, 0.9, 0.3, 2, 0, false, nullptr},
     {3589, BK_FX_PHASER, 5, u"Phaser Q", u"", 0.3, 4, 0.7, 2, 0, false, nullptr},
     {3590, BK_FX_PHASER, 6, u"Phaser Stereo", u"", 0, 0.5, 0.25, 2, 0, false, nullptr},
-    {3591, BK_FX_PHASER, 7, u"Phaser Shape", u"", 0, 4, 0, 0, 4, false, choices8},
+    {3591, BK_FX_PHASER, 7, u"Phaser Shape", u"", 0, 4, 0, 0, 4, false, choices9},
     {3837, BK_FX_PHASER, mixKey, u"Phaser Mix", u"%", 0, 100, 50, 1, 0, false, nullptr},
     {3838, BK_FX_PHASER, rankKey, u"Phaser Order", u"", 1, 256, 14, 0, 255, false, nullptr},
     {3839, BK_FX_PHASER, enableKey, u"Phaser Enabled", u"", 0, 1, 0, 0, 1, false, choices1},
     {3840, BK_FX_TREMOLO, 0, u"Tremolo / Pan Rate", u"Hz", 0.05, 30, 5, 2, 0, true, nullptr},
     {3841, BK_FX_TREMOLO, 1, u"Tremolo / Pan Depth", u"", 0, 1, 0.5, 2, 0, false, nullptr},
-    {3842, BK_FX_TREMOLO, 2, u"Tremolo / Pan Shape", u"", 0, 4, 0, 0, 4, false, choices8},
-    {3843, BK_FX_TREMOLO, 3, u"Tremolo / Pan Mode", u"", 0, 1, 0, 0, 1, false, choices10},
+    {3842, BK_FX_TREMOLO, 2, u"Tremolo / Pan Shape", u"", 0, 4, 0, 0, 4, false, choices9},
+    {3843, BK_FX_TREMOLO, 3, u"Tremolo / Pan Mode", u"", 0, 1, 0, 0, 1, false, choices11},
     {3844, BK_FX_TREMOLO, 4, u"Tremolo / Pan R Phase", u"", 0, 1, 0.5, 2, 0, false, nullptr},
     {4093, BK_FX_TREMOLO, mixKey, u"Tremolo / Pan Mix", u"%", 0, 100, 100, 1, 0, false, nullptr},
     {4094, BK_FX_TREMOLO, rankKey, u"Tremolo / Pan Order", u"", 1, 256, 15, 0, 255, false, nullptr},
     {4095, BK_FX_TREMOLO, enableKey, u"Tremolo / Pan Enabled", u"", 0, 1, 0, 0, 1, false, choices1},
     {4096, BK_FX_RINGMOD, 0, u"Ring Mod Freq", u"Hz", 5, 4000, 200, 1, 0, true, nullptr},
-    {4097, BK_FX_RINGMOD, 1, u"Ring Mod Shape", u"", 0, 3, 0, 0, 3, false, choices11},
-    {4098, BK_FX_RINGMOD, 2, u"Ring Mod Mode", u"", 0, 1, 0, 0, 1, false, choices12},
+    {4097, BK_FX_RINGMOD, 1, u"Ring Mod Shape", u"", 0, 3, 0, 0, 3, false, choices12},
+    {4098, BK_FX_RINGMOD, 2, u"Ring Mod Mode", u"", 0, 1, 0, 0, 1, false, choices13},
     {4099, BK_FX_RINGMOD, 3, u"Ring Mod Sweep Rate", u"Hz", 0, 10, 0, 2, 0, false, nullptr},
     {4100, BK_FX_RINGMOD, 4, u"Ring Mod Sweep Depth", u"", 0, 1, 0, 2, 0, false, nullptr},
     {4349, BK_FX_RINGMOD, mixKey, u"Ring Mod Mix", u"%", 0, 100, 100, 1, 0, false, nullptr},
@@ -181,7 +199,7 @@ constexpr Param rack[] = {
     {4606, BK_FX_FREQSHIFT, rankKey, u"Frequency Shifter Order", u"", 1, 256, 17, 0, 255, false, nullptr},
     {4607, BK_FX_FREQSHIFT, enableKey, u"Frequency Shifter Enabled", u"", 0, 1, 0, 0, 1, false, choices1},
     {4608, BK_FX_DELAY, 0, u"Delay Time", u"ms", 1, 3900, 250, 0, 0, true, nullptr},
-    {4609, BK_FX_DELAY, 1, u"Delay Sync", u"", 0, 9, 0, 0, 9, false, choices13},
+    {4609, BK_FX_DELAY, 1, u"Delay Sync", u"", 0, 9, 0, 0, 9, false, choices14},
     {4610, BK_FX_DELAY, 2, u"Delay BPM", u"", 20, 300, 120, 0, 280, false, nullptr},
     {4611, BK_FX_DELAY, 3, u"Delay Feedback", u"", 0, 1.1, 0.35, 2, 0, false, nullptr},
     {4612, BK_FX_DELAY, 4, u"Delay Ping-Pong", u"", 0, 1, 0, 0, 1, false, choices1},
@@ -206,7 +224,7 @@ constexpr Param rack[] = {
     {5117, BK_FX_REVERB, mixKey, u"Reverb Mix", u"%", 0, 100, 25, 1, 0, false, nullptr},
     {5118, BK_FX_REVERB, rankKey, u"Reverb Order", u"", 1, 256, 19, 0, 255, false, nullptr},
     {5119, BK_FX_REVERB, enableKey, u"Reverb Enabled", u"", 0, 1, 0, 0, 1, false, choices1},
-    {5120, BK_FX_CHARACTER, 0, u"Character Mode", u"", 0, 7, 0, 0, 7, false, choices14},
+    {5120, BK_FX_CHARACTER, 0, u"Character Mode", u"", 0, 7, 0, 0, 7, false, choices15},
     {5121, BK_FX_CHARACTER, 1, u"Character Amount", u"", 0, 1, 1, 2, 0, false, nullptr},
     {5122, BK_FX_CHARACTER, 2, u"Character Drive Trim", u"dB", -12, 12, 0, 1, 0, false, nullptr},
     {5123, BK_FX_CHARACTER, 3, u"Character Noise", u"", 0, 3, 1, 2, 0, false, nullptr},
@@ -217,7 +235,7 @@ constexpr Param rack[] = {
     {5375, BK_FX_CHARACTER, enableKey, u"Character Enabled", u"", 0, 1, 0, 0, 1, false, choices1},
     {5376, BK_FX_GLITCH, 0, u"Glitch / Stutter Chance", u"", 0, 1, 0.35, 2, 0, false, nullptr},
     {5377, BK_FX_GLITCH, 1, u"Glitch / Stutter BPM", u"", 20, 300, 120, 0, 280, false, nullptr},
-    {5378, BK_FX_GLITCH, 2, u"Glitch / Stutter Slice", u"", 1, 8, 4, 0, 7, false, choices15},
+    {5378, BK_FX_GLITCH, 2, u"Glitch / Stutter Slice", u"", 1, 8, 4, 0, 7, false, choices16},
     {5379, BK_FX_GLITCH, 3, u"Glitch / Stutter Repeats", u"", 1, 8, 2, 0, 7, false, nullptr},
     {5380, BK_FX_GLITCH, 4, u"Glitch / Stutter Reverse", u"", 0, 1, 0, 2, 0, false, nullptr},
     {5381, BK_FX_GLITCH, 5, u"Glitch / Stutter Slice Pitch", u"", 0.25, 4, 1, 2, 0, true, nullptr},
@@ -226,7 +244,7 @@ constexpr Param rack[] = {
     {5630, BK_FX_GLITCH, rankKey, u"Glitch / Stutter Order", u"", 1, 256, 21, 0, 255, false, nullptr},
     {5631, BK_FX_GLITCH, enableKey, u"Glitch / Stutter Enabled", u"", 0, 1, 0, 0, 1, false, choices1},
     {5632, BK_FX_NOISE, 0, u"Noise Bed Level", u"dB", -80, -6, -60, 1, 0, false, nullptr},
-    {5633, BK_FX_NOISE, 1, u"Noise Bed Type", u"", 0, 2, 1, 0, 2, false, choices16},
+    {5633, BK_FX_NOISE, 1, u"Noise Bed Type", u"", 0, 2, 1, 0, 2, false, choices17},
     {5634, BK_FX_NOISE, 2, u"Noise Bed Follow", u"", 0, 1, 0, 2, 0, false, nullptr},
     {5635, BK_FX_NOISE, 3, u"Noise Bed Tone", u"Hz", 500, 20000, 20000, 0, 0, true, nullptr},
     {5885, BK_FX_NOISE, mixKey, u"Noise Bed Mix", u"%", 0, 100, 100, 1, 0, false, nullptr},

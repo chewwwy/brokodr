@@ -1,11 +1,17 @@
-# Bro.Kodr VST3 — Stage 1 rack integration
+# Bro.Kodr VST3 — Full-rack preview (0.3.0)
 
-This development checkpoint wraps 20 of the 22 shared C DSP modules in a stereo, float32 VST3 insert. There is no custom editor; the controls are exposed to the DAW's generic parameter view and automation lanes. It is not the full-rack Windows test build.
+All 22 shared C DSP modules run in a stereo, float32 VST3 insert. Use the DAW’s generic parameter view or automation lanes; there is no custom editor yet.
 
-- One slot per admitted module. New instances start with EQ enabled and all other modules off. Use each module's **Enabled**, **Mix**, and **Order** controls; lower order values run first and ties follow registry order. Host bypass returns dry audio.
+- One slot per module. New instances start with EQ enabled and all other modules off. Use each module's **Enabled**, **Mix**, and **Order** controls; lower order values run first and ties follow registry order. Host bypass returns delay-aligned dry audio.
 - The processor and controller class IDs and the original EQ parameter IDs are unchanged. `rack-params.inc` is generated from the web schema and the append-only C effect registry. Banks are 256 IDs wide: schema positions start at 0, and **Mix**, **Order**, and **Enabled** occupy 253–255. Disabled features keep their IDs reserved; do not renumber them. Global bypass is ID 0.
 - DAW project state uses `BKV2` binary ID/value pairs. The earlier `BKV1` EQ-only state loads with the other rack modules off. Standalone app preset JSON is not supported yet.
-- Pitch/Formant, Limiter, and Compressor lookahead are deferred until host delay compensation and aligned bypass/wet/dry paths are implemented. Vocoder and Talk Box use internal carriers only. Delay and Glitch BPM are manual. WebView2 is a later milestone.
+- Vocoder and Talk Box use internal carriers only. Delay and Glitch BPM are manual. WebView2 is a later milestone.
+
+## Latency
+
+The preview always reports a fixed delay at a given sample rate: 4,096 samples for Pitch/Formant, up to 10 ms for Compressor lookahead, plus the Limiter’s 1.5 ms delay. That’s **4,603 samples (~104 ms) at 44.1 kHz** and **4,648 samples (~97 ms) at 48 kHz**. The DAW should compensate playback. Use this preview on recorded audio, not for low-latency live monitoring; the delay is present even with the modules disabled.
+
+Each of these three slots keeps its dry and wet paths aligned. The host bypass uses the same total delay. When Pitch Quality or Compressor Lookahead changes during playback, the slot briefly uses its aligned dry signal while the new wet path fills and fades in. Live order changes are not crossfaded.
 
 ## Build and test
 
@@ -32,4 +38,10 @@ cmake --build ../brokodr-vst3 --config Release --parallel
 ctest --test-dir ../brokodr-vst3 -C Release --output-on-failure
 ```
 
-The complete bundle is `VST3/Release/Bro.Kodr.vst3` inside the build directory. CTest runs the Steinberg validator and loads the built binary in a test host. The test host exercises each admitted module and checks stereo C-chain render parity, irregular block sizes, offset EQ/bypass automation, rack order and mix, legacy EQ state, and fresh-instance rack recall. This is separate from testing in a native Windows DAW.
+The complete bundle is `VST3/Release/Bro.Kodr.vst3` inside the build directory. CTest runs the Steinberg validator and loads the built binary in a test host. The test host exercises all 22 modules and checks stereo C-chain render parity, irregular block sizes, offset EQ/bypass automation, rack order and mix, legacy EQ state, and fresh-instance rack recall. Stereo impulse tests verify reported delay at 44.1, 48 and 96 kHz, all pitch quality levels, wet/dry mix, master bypass, and live latency-control edits. This is separate from testing in a native Windows DAW.
+
+## Windows DAW smoke test
+
+1. Save a copy of the project and close the DAW. Replace the old `Bro.Kodr.vst3` in `C:\Program Files\Common Files\VST3` with the **whole** new `Bro.Kodr.vst3` folder from the ZIP. Keep only one installed version, then rescan.
+2. Insert **Bro.Kodr** on a stereo track with recorded audio. In generic controls, switch on **Pitch / Formant Enabled**, change **Pitch** by a few semitones, and try its **Mix**. Switch on **Limiter Enabled** and lower its **Ceiling** enough to hear it work. Enable **Compressor** and try **Lookahead** if the host exposes it in the same view.
+3. With delay compensation enabled, toggle host bypass. The tone should change but the track should stay in time. Save, reopen, and check that enable, mix, and effect values are still there.

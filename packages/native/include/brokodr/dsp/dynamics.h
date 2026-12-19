@@ -107,6 +107,9 @@ void bk_compressor_init(bk_compressor *c, double sample_rate, float *storage);
 void bk_compressor_set_param(bk_compressor *c, int key, double value);
 void bk_compressor_reset(bk_compressor *c);
 void bk_compressor_process(bk_compressor *c, float *l, float *r, int frames);
+/* Audible signal-path delay; kept separate from the standalone chain's legacy accounting. */
+int bk_compressor_latency(const bk_compressor *c);
+int bk_compressor_max_latency(double sample_rate);
 double bk_compressor_meter(const bk_compressor *c);
 
 /* process, reset, set_param, meter. */
@@ -133,6 +136,7 @@ void bk_limiter_init(bk_limiter *m, double sample_rate, float *storage);
 void bk_limiter_set_param(bk_limiter *m, int key, double value);
 void bk_limiter_reset(bk_limiter *m);
 void bk_limiter_process(bk_limiter *m, float *l, float *r, int frames);
+int bk_limiter_latency(double sample_rate);
 double bk_limiter_meter(const bk_limiter *m);
 
 extern const bk_effect_vt bk_limiter_vt;

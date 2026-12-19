@@ -2704,15 +2704,25 @@ DAW.
   - **On your machine:** verify the Windows `.vst3` in Ableton or FL, starting
     with the generic controls, then the WebView2 window once implemented.
 
-**5c checkpoint — EQ preview.** `packages/vst3` now builds a stereo insert around
+**5c checkpoint — EQ preview.** `packages/vst3` first built a stereo insert around
 the shared C EQ and chain, with generic controls, host bypass, stepped automation
 at supplied offsets, zero EQ latency and versioned binary preview state. Linux
 passed all 47 Steinberg validator checks, pluginval at strictness 5, and the hosted
 stereo render matched the bare C EQ sample-for-sample. REAPER on Linux scanned
 the effect and accepted an edit through its host parameter API. The x64 Windows
-MinGW preview passed the same Steinberg validator and hosted render under Wine; that does
-not verify Ableton or FL on native Windows. The other 21 modules, shared app preset
-JSON, full-rack latency and custom editor are still pending.
+MinGW preview passed the same Steinberg validator and hosted render under Wine.
+The user then confirmed the EQ loaded and recalled its settings in their Windows DAW.
+
+**5c checkpoint — staged rack integration.** The generic-control VST3 now wraps 20 of
+22 modules, with per-module enable, mix, and order automation. Original EQ IDs and
+EQ-only DAW state still load. The Linux build passed the Steinberg validator (47/47),
+pluginval at strictness 5, and the hosted render tests. The x64 Windows cross-build
+passed the validator (47/47) and hosted render tests under Wine. The hosted tests
+exercised the 20 modules and verified sample-identical reordered EQ/Distortion renders
+against the C chain and identical audio after rack recall into a fresh instance.
+This is not the next Windows DAW handoff: host delay compensation and dry/bypass
+alignment are needed for Pitch/Formant, Limiter, and Compressor lookahead. External
+carrier routing, shared app preset JSON, and the WebView2 editor remain pending.
 
 **Scope: about 6–10 sessions.** That breaks down as SDK scaffold, parameters and state
 (2–3), Linux validation and render parity (1–2), and the WebView GUI bridge (3–5). The

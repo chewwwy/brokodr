@@ -1,4 +1,4 @@
-name: Bro.Kodr VST3 preview
+name: Bro.Kodr VST3 rack integration
 
 on:
   workflow_dispatch:
@@ -53,10 +53,10 @@ jobs:
           if (!(Test-Path "$dir/Bro.Kodr.vst3/Contents/x86_64-win/Bro.Kodr.vst3")) { throw 'Missing x64 plugin' }
           if (!(Test-Path "$dir/Bro.Kodr.vst3/Contents/Resources/moduleinfo.json")) { throw 'Missing module info' }
           Copy-Item vst3sdk/LICENSE.txt "$dir/Steinberg-SDK-LICENSE.txt"
-          Compress-Archive -Path "$dir/Bro.Kodr.vst3", "$dir/Steinberg-SDK-LICENSE.txt" -DestinationPath Bro.Kodr-VST3-EQ-preview-win-x64.zip
+          Compress-Archive -Path "$dir/Bro.Kodr.vst3", "$dir/Steinberg-SDK-LICENSE.txt" -DestinationPath Bro.Kodr-VST3-rack-stage1-win-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: brokodr-vst3-eq-preview-win-x64
-          path: Bro.Kodr-VST3-EQ-preview-win-x64.zip
+          name: brokodr-vst3-rack-stage1-win-x64
+          path: Bro.Kodr-VST3-rack-stage1-win-x64.zip
           if-no-files-found: error
           retention-days: 30

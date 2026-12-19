@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(BroKodrVST3 VERSION 0.1.0 LANGUAGES C CXX)
+project(BroKodrVST3 VERSION 0.2.0 LANGUAGES C CXX)
 
 set(VST3_SDK_ROOT "" CACHE PATH "Steinberg VST3 SDK checkout with submodules")
 if(NOT EXISTS "${VST3_SDK_ROOT}/public.sdk/source/vst/vstaudioeffect.h")
@@ -16,9 +16,12 @@ set(SDK_ROOT "${VST3_SDK_ROOT}")
 set(public_sdk_SOURCE_DIR "${SDK_ROOT}/public.sdk")
 
 set(NATIVE "${CMAKE_CURRENT_SOURCE_DIR}/../native")
+set(DSP "${NATIVE}/src/dsp")
 add_library(brokodr_vst3_dsp STATIC
-    "${NATIVE}/src/dsp/utils.c" "${NATIVE}/src/dsp/biquad.c"
-    "${NATIVE}/src/dsp/chain.c" "${NATIVE}/src/dsp/eq.c")
+    "${DSP}/utils.c" "${DSP}/biquad.c" "${DSP}/chain.c" "${DSP}/eq.c"
+    "${DSP}/delay-line.c" "${DSP}/fft.c" "${DSP}/effect-registry.c"
+    "${DSP}/character.c" "${DSP}/drive.c" "${DSP}/dynamics.c" "${DSP}/modulation.c"
+    "${DSP}/spectral.c" "${DSP}/talkbox.c" "${DSP}/time-fx.c" "${DSP}/vocoder.c")
 set_target_properties(brokodr_vst3_dsp PROPERTIES POSITION_INDEPENDENT_CODE ON C_STANDARD 11 C_STANDARD_REQUIRED ON)
 target_include_directories(brokodr_vst3_dsp PUBLIC "${NATIVE}/include")
 if(MSVC)

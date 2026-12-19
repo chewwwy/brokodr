@@ -1,8 +1,11 @@
-# Bro.Kodr VST3 — EQ preview
+# Bro.Kodr VST3 — Stage 1 rack integration
 
-The first Phase 5c checkpoint. This is a stereo, float32 insert effect using the existing C EQ and chain, with zero reported latency. The DAW owns the audio device. There is no custom editor: use the host's generic parameter view or automation lanes.
+This development checkpoint wraps 20 of the 22 shared C DSP modules in a stereo, float32 VST3 insert. There is no custom editor; the controls are exposed to the DAW's generic parameter view and automation lanes. It is not the full-rack Windows test build.
 
-Only the EQ and master bypass are exposed (19 parameters total). The other rack modules, app preset JSON and WebView2 editor are not included. The preview stores a versioned binary state in the DAW project, not an app preset. Host bypass is ID 0; EQ parameter IDs are 256 plus their append-only schema indexes. The `eq-params.inc` generator reads the web schema; do not renumber these IDs or change the processor/controller class IDs.
+- One slot per admitted module. New instances start with EQ enabled and all other modules off. Use each module's **Enabled**, **Mix**, and **Order** controls; lower order values run first and ties follow registry order. Host bypass returns dry audio.
+- The processor and controller class IDs and the original EQ parameter IDs are unchanged. `rack-params.inc` is generated from the web schema and the append-only C effect registry. Banks are 256 IDs wide: schema positions start at 0, and **Mix**, **Order**, and **Enabled** occupy 253–255. Disabled features keep their IDs reserved; do not renumber them. Global bypass is ID 0.
+- DAW project state uses `BKV2` binary ID/value pairs. The earlier `BKV1` EQ-only state loads with the other rack modules off. Standalone app preset JSON is not supported yet.
+- Pitch/Formant, Limiter, and Compressor lookahead are deferred until host delay compensation and aligned bypass/wet/dry paths are implemented. Vocoder and Talk Box use internal carriers only. Delay and Glitch BPM are manual. WebView2 is a later milestone.
 
 ## Build and test
 
@@ -29,10 +32,4 @@ cmake --build ../brokodr-vst3 --config Release --parallel
 ctest --test-dir ../brokodr-vst3 -C Release --output-on-failure
 ```
 
-The complete bundle is `VST3/Release/Bro.Kodr.vst3` inside the build directory. CTest runs the Steinberg validator and loads the built binary in a test host. The host checks stereo rendering against the bare C chain, including irregular block sizes, offset EQ/bypass automation, and saved state. This is separate from testing a native Windows DAW.
-
-## Windows DAW smoke test
-
-1. Extract the ZIP. Copy the **whole** `Bro.Kodr.vst3` folder to `C:\Program Files\Common Files\VST3`. No standalone app update, hardware routing change or WASAPI setting is needed.
-2. Rescan VST3s and add **Bro.Kodr** as an audio effect on a stereo track with audio playing. Open the generic controls or pick a parameter from the DAW's automation list. There is no custom window yet.
-3. Sweep **Band 1 Gain** or **High Pass HP Freq**, then toggle bypass to check that it returns to dry audio. Save and reopen the session and confirm the values are restored.
+The complete bundle is `VST3/Release/Bro.Kodr.vst3` inside the build directory. CTest runs the Steinberg validator and loads the built binary in a test host. The test host exercises each admitted module and checks stereo C-chain render parity, irregular block sizes, offset EQ/bypass automation, rack order and mix, legacy EQ state, and fresh-instance rack recall. This is separate from testing in a native Windows DAW.

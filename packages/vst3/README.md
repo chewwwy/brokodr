@@ -1,11 +1,17 @@
-# Bro.Kodr VST3 — Full-rack preview (0.3.1)
+# Bro.Kodr VST3 — Shared presets preview (0.4.0)
 
 All 22 shared C DSP modules run in a stereo, float32 VST3 insert. The Windows build has a basic native rack editor, including all module parameters. Other builds use the DAW’s generic parameter view.
 
 - One slot per module. New instances start with EQ enabled and all other modules off. Use each module's **Enabled**, **Mix**, and **Order** controls; lower order values run first and ties follow registry order. Host bypass returns delay-aligned dry audio.
 - The processor and controller class IDs and the original EQ parameter IDs are unchanged. `rack-params.inc` is generated from the web schema and the append-only C effect registry. Banks are 256 IDs wide: schema positions start at 0, and **Mix**, **Order**, and **Enabled** occupy 253–255. Disabled features keep their IDs reserved; do not renumber them. Global bypass is ID 0.
-- DAW project state uses `BKV2` binary ID/value pairs. The earlier `BKV1` EQ-only state loads with the other rack modules off. Standalone app preset JSON is not supported yet.
+- DAW projects saved in earlier previews load via the original `BKV1` and `BKV2` formats. New saves use Bro.Kodr preset JSON with an extension for exact VST3 parameter values. **Projects saved with 0.4.0 won't recall in 0.3.1 or older.** Back up important sets before upgrading.
 - Vocoder and Talk Box use internal carriers only. Delay and Glitch BPM are manual. WebView2 is a later milestone.
+
+## Shared `.vkpreset` files
+
+In the Windows rack window, choose **Load preset…** or **Save preset…**. The companion app can open the exported `.vkpreset` in its preset importer. Saved files include the module order, mix, bypass, and settings for all modules, including disabled ones. Loading a preset replaces the whole rack; modules that aren't in it are disabled.
+
+Import a single preset, not a bank. The VST3 can't reproduce duplicate effects (including some app factory presets), external Talk Box/Vocoder carriers, or non-default app I/O other than rack bypass. It rejects those files without changing the rack rather than silently dropping settings. Use the VST3 save button for portable presets, and save your Live set normally for automation and exact recall.
 
 ## Latency
 
@@ -46,3 +52,4 @@ The complete bundle is `VST3/Release/Bro.Kodr.vst3` inside the build directory. 
 2. Insert **Bro.Kodr** on a stereo track with recorded audio and open its plug-in window (the **wrench** in Ableton Live). Select **Pitch / Formant** from **Module**, set **Enabled** to **On**, and move **Pitch** a few semitones. Try **Limiter** (enable and lower **Ceiling**) and **Compressor** (enable and raise **Lookahead**). Use **Previous** / **Next** for modules with multiple pages.
    - Live starts with an empty device panel because the plug-in has more than 64 parameters. To make a control appear in that panel, click **Configure** on the Live device, then change the control in the Bro.Kodr window. You can use the window normally without enabling Configure.
 3. With delay compensation enabled, toggle host bypass. The tone should change but the track should stay in time. Save, reopen, and check that enable, mix, and effect values are still there.
+4. Save a `.vkpreset`, change a module setting, then load the file and check that the setting is restored. Import that file into the companion app, or export one compatible preset from the app and load it in Live.

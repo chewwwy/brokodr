@@ -9,6 +9,7 @@ on:
       - 'packages/native/**'
       - 'packages/web/src/web/audio/param-schema.ts'
       - 'scripts/gen-vst3-params.mjs'
+      - 'scripts/verify-vst3-preset.mjs'
       - '.github/workflows/vst3-preview.yml'
   pull_request:
     paths:
@@ -16,6 +17,7 @@ on:
       - 'packages/native/**'
       - 'packages/web/src/web/audio/param-schema.ts'
       - 'scripts/gen-vst3-params.mjs'
+      - 'scripts/verify-vst3-preset.mjs'
       - '.github/workflows/vst3-preview.yml'
 
 permissions:
@@ -47,14 +49,22 @@ jobs:
           cmake --build vst3-build --config Release --parallel 4
       - name: Validate the editor and render through the hosted VST3
         run: ctest --test-dir vst3-build -C Release --output-on-failure
+      - name: Round-trip app preset JSON through the VST3
+        run: |
+          bun scripts/verify-vst3-preset.mjs write vst3-build/app-test.vkpreset
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "./vst3-build/Release/brokodr_vst3_smoke.exe" vst3-build/VST3/Release/Bro.Kodr.vst3 vst3-build/app-test.vkpreset vst3-build/vst3-test.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun scripts/verify-vst3-preset.mjs verify vst3-build/vst3-test.json
       - name: Pack complete VST3 bundle
         run: |
           $dir = 'vst3-build/VST3/Release'
           if (!(Test-Path "$dir/Bro.Kodr.vst3/Contents/x86_64-win/Bro.Kodr.vst3")) { throw 'Missing x64 plugin' }
           if (!(Test-Path "$dir/Bro.Kodr.vst3/Contents/Resources/moduleinfo.json")) { throw 'Missing module info' }
           Copy-Item vst3sdk/LICENSE.txt "$dir/Steinberg-SDK-LICENSE.txt"
+          Copy-Item packages/vst3/vendor/Json-LICENSE.txt "$dir/Json-LICENSE.txt"
           Copy-Item packages/vst3/README.md "$dir/README.md"
-          Compress-Archive -Path "$dir/Bro.Kodr.vst3", "$dir/Steinberg-SDK-LICENSE.txt", "$dir/README.md" -DestinationPath Bro.Kodr-VST3-full-rack-preview-win-x64.zip
+          Compress-Archive -Path "$dir/Bro.Kodr.vst3", "$dir/Steinberg-SDK-LICENSE.txt", "$dir/Json-LICENSE.txt", "$dir/README.md" -DestinationPath Bro.Kodr-VST3-full-rack-preview-win-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: brokodr-vst3-full-rack-preview-win-x64

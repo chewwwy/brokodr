@@ -13,6 +13,8 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <unordered_set>
 #include <vector>
@@ -235,6 +237,51 @@ double difference(const Stereo& a, const Stereo& b) {
     return peak;
 }
 
+void presetSmoke(const PlugProvider::PluginFactory& factory, const PlugProvider::ClassInfo& info,
+                 const char* inputFile, const char* outputFile) {
+    HostRack rack(factory, info);
+    auto& ctl = rack.controller;
+    const auto textStream = [](MemoryStream& stream, const std::string& text) {
+        require(stream.write(const_cast<char*>(text.data()), static_cast<int32>(text.size()), nullptr) == kResultOk,
+                "write preset to memory stream");
+    };
+    std::ifstream file(inputFile, std::ios::binary);
+    require(bool(file), "open app-generated preset");
+    MemoryStream incoming;
+    textStream(incoming, {std::istreambuf_iterator<char>(file), {}});
+    rack.state(incoming);
+    constexpr auto compOn = fxId(BK_FX_COMP, enableKey);
+    constexpr auto eqOn = fxId(BK_FX_EQ, enableKey);
+    require(ctl->getParamNormalized(compOn) == 1. && ctl->getParamNormalized(eqOn) == 1. &&
+            ctl->getParamNormalized(fxId(BK_FX_COMP, rankKey)) < ctl->getParamNormalized(fxId(BK_FX_EQ, rankKey)) &&
+            ctl->getParamNormalized(fxId(BK_FX_COMP, mixKey)) == .63 &&
+            ctl->getParamNormalized(fxId(BK_FX_PITCH, enableKey)) == 0. &&
+            std::abs(ctl->normalizedParamToPlain(frequency, ctl->getParamNormalized(frequency)) - 440.) < 1e-9,
+            "app preset loads order, mix, bypass and plain parameter values");
+    MemoryStream saved;
+    require(rack.component->getState(&saved) == kResultOk, "save app-compatible state");
+    for (const auto* invalid : {"{broken", R"({"slots":[{"type":"eq"},{"type":"eq"}]})",
+                                R"({"slots":[{"type":"talkbox","params":{"source":1}}]})",
+                                R"({"slots":[{"type":"unknown"}]})",
+                                R"({"slots":[],"io":{"masterMix":0.25}})",
+                                R"({"presets":[{"chain":{"slots":[]}},{"chain":{"slots":[]}}]})"}) {
+        MemoryStream rejected;
+        textStream(rejected, invalid);
+        seekStart(rejected);
+        require(rack.component->setState(&rejected) != kResultOk, "processor rejects incompatible preset");
+        seekStart(rejected);
+        require(ctl->setComponentState(&rejected) != kResultOk, "controller rejects incompatible preset");
+    }
+    MemoryStream after;
+    require(rack.component->getState(&after) == kResultOk && saved.getSize() == after.getSize() &&
+            std::equal(saved.getData(), saved.getData() + saved.getSize(), after.getData()) &&
+            ctl->getParamNormalized(compOn) == 1. && ctl->getParamNormalized(eqOn) == 1.,
+            "incompatible presets leave processor and controller state intact");
+    std::ofstream out(outputFile, std::ios::binary);
+    require(bool(out.write(saved.getData(), saved.getSize()).flush()), "write VST3 state for app decoder");
+    std::cout << "App preset load, incompatible preset rejection and VST3 state export passed\n";
+}
+
 void rackSmoke(const PlugProvider::PluginFactory& factory, const PlugProvider::ClassInfo& info) {
     HostRack rack(factory, info);
     auto& ctl = rack.controller;
@@ -402,7 +449,7 @@ void latencySmoke(const PlugProvider::PluginFactory& factory, const PlugProvider
 
 int main(int argc, char** argv) {
     try {
-        require(argc == 2, "supply path to Bro.Kodr.vst3");
+        require(argc == 2 || argc == 4, "supply path to Bro.Kodr.vst3 [app-preset-in vst3-state-out]");
         HostApplication host;
         PluginContextFactory::instance().setPluginContext(&host);
         std::string error;
@@ -411,6 +458,10 @@ int main(int argc, char** argv) {
         module->getFactory().setHostContext(&host);
         for (const auto& info : module->getFactory().classInfos()) {
             if (info.category() != kVstAudioEffectClass) continue;
+            if (argc == 4) {
+                presetSmoke(module->getFactory(), info, argv[2], argv[3]);
+                return 0;
+            }
             PlugProvider plug(module->getFactory(), info);
             run(plug);
             rackSmoke(module->getFactory(), info);

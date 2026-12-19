@@ -84,6 +84,10 @@ void editorSmoke(Steinberg::Vst::IEditController& ctl) {
     const auto root = GetWindow(host.hwnd, GW_CHILD);
     require(root && IsWindowVisible(root), "rack child is actually visible");
     require(SendDlgItemMessageW(root, moduleId, CB_GETCOUNT, 0, 0) == BK_FX_COUNT, "all modules are selectable");
+    for (const int id : {14, 15}) {
+        const auto button = GetDlgItem(root, id);
+        require(button && IsWindowVisible(button) && IsWindowEnabled(button), "preset button is available");
+    }
 
     std::unordered_set<int> remaining;
     for (int32 i = 0; i < ctl.getParameterCount(); ++i) {

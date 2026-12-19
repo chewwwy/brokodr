@@ -7,6 +7,9 @@
 #endif
 #include <windows.h>
 #include <commctrl.h>
+#include <commdlg.h>
+
+#include "preset-codec.h"
 
 #include "public.sdk/source/vst/vsteditcontroller.h"
 
@@ -15,6 +18,9 @@
 #include <cmath>
 #include <cwchar>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -25,6 +31,7 @@ using namespace Steinberg::Vst;
 
 constexpr int width = 680, height = 500, pageSize = 11;
 constexpr int moduleId = 10, previousId = 11, nextId = 12, bypassControlId = 13;
+constexpr int loadPresetId = 14, savePresetId = 15;
 constexpr int enableKey = 255, mixKey = 253, orderKey = 254;
 constexpr UINT_PTR refreshTimer = 1;
 const int dllAnchor = 0;
@@ -162,7 +169,9 @@ private:
     bool buildHeader() {
         if (!control(L"STATIC", L"Bro.Kodr  /  Full rack preview", SS_LEFT, 18, 12, 450, 20) ||
             !control(L"STATIC", L"In Ableton Live: click Configure, then change a control here to add it.",
-                     SS_LEFT, 18, 35, 625, 20) ||
+                     SS_LEFT, 18, 35, 450, 20) ||
+            !control(L"BUTTON", L"Load preset\u2026", BS_PUSHBUTTON | WS_TABSTOP, 468, 34, 94, 23, loadPresetId) ||
+            !control(L"BUTTON", L"Save preset\u2026", BS_PUSHBUTTON | WS_TABSTOP, 568, 34, 94, 23, savePresetId) ||
             !control(L"STATIC", L"&Module", SS_LEFT, 18, 68, 64, 24)) return false;
         bypassButton = control(L"BUTTON", L"Rack &bypass", BS_AUTOCHECKBOX | WS_TABSTOP, 545, 12, 120, 22, bypassControlId);
         select = control(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 82, 64, 237, 360, moduleId);
@@ -275,8 +284,13 @@ private:
         controller->performEdit(id, value);
         if (!partOfDrag) controller->endEdit(id);
     }
+#include "preset-dialog-win.inc"
     void command(unsigned id, unsigned notice) {
         if (!root) return;
+        if ((id == loadPresetId || id == savePresetId) && notice == BN_CLICKED) {
+            presetDialog(id == savePresetId);
+            return;
+        }
         if ((id == moduleId && notice == CBN_SELCHANGE) || ((id == previousId || id == nextId) && notice == BN_CLICKED)) {
             if (id == moduleId) {
                 const auto item = SendMessageW(select, CB_GETCURSEL, 0, 0);

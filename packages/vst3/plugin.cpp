@@ -2,6 +2,7 @@
 #include "brokodr/dsp/dynamics.h"
 #include "brokodr/dsp/spectral.h"
 #include "base/source/fstreamer.h"
+#include "pluginterfaces/base/ibstream.h"
 #include "pluginterfaces/base/ustring.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 #include "public.sdk/source/main/pluginfactory.h"
@@ -17,6 +18,8 @@
 #include <memory>
 #include <string_view>
 #include <vector>
+#include "preset-codec.h"
+#include "vendor/json.hpp"
 
 namespace BroKodr {
 using namespace Steinberg;
@@ -39,6 +42,7 @@ struct Param {
     int decimals, steps;
     bool log;
     const char16_t* const* labels;
+    const char* presetKey;
     double plain(double v) const {
         if (steps) v = std::round(v * steps) / steps;
         return log ? min * std::pow(max / min, v) : min + (max - min) * v;
@@ -81,12 +85,9 @@ const Values& defaults() {
     return values;
 }
 
-bool readState(IBStream* state, Values& values) {
-    if (!state) return false;
-    IBStreamer reader(state, kLittleEndian);
-    uint32 tag, size;
-    if (!reader.readInt32u(tag) || (tag != stateTag && tag != legacyStateTag) ||
-        !reader.readInt32u(size) || size == 0 || size > (tag == legacyStateTag ? 256u : 8192u)) return false;
+bool readLegacyState(IBStreamer& reader, uint32 tag, Values& values) {
+    uint32 size;
+    if (!reader.readInt32u(size) || size == 0 || size > (tag == legacyStateTag ? 256u : 8192u)) return false;
     values = defaults();
     std::array<bool, count> seen{};
     for (uint32 i = 0; i < size; ++i) {
@@ -103,6 +104,8 @@ bool readState(IBStream* state, Values& values) {
     }
     return true;
 }
+
+#include "preset-codec.inc"
 
 class RackParameter final : public RangeParameter {
 public:
@@ -262,13 +265,14 @@ public:
 
     tresult PLUGIN_API getState(IBStream* state) override {
         if (!state) return kResultFalse;
-        IBStreamer stream(state, kLittleEndian);
-        if (!stream.writeInt32u(stateTag) || !stream.writeInt32u(count)) return kResultFalse;
-        for (int i = 0; i < count; ++i) {
-            if (!stream.writeInt32u(idFor(i)) || !stream.writeDouble(values[i].load(std::memory_order_relaxed)))
-                return kResultFalse;
-        }
-        return kResultOk;
+        try {
+            Values snapshot;
+            for (int i = 0; i < count; ++i) snapshot[i] = values[i].load(std::memory_order_relaxed);
+            auto json = encodePreset(snapshot, "Bro.Kodr Rack", true);
+            int32 written{};
+            const auto size = static_cast<int32>(json.size());
+            return state->write(json.data(), size, &written) == kResultOk && written == size ? kResultOk : kResultFalse;
+        } catch (...) { return kResultFalse; }
     }
     tresult PLUGIN_API setState(IBStream* state) override {
         Values restored;
@@ -503,7 +507,7 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 BEGIN_FACTORY_DEF("Bro.Kodr", "https://github.com/chewwwy/brokodr", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(BroKodr::processorId), PClassInfo::kManyInstances,
-           kVstAudioEffectClass, "Bro.Kodr", Vst::kDistributable, "Fx", "0.3.1", kVstVersionString, BroKodr::Processor::create)
+           kVstAudioEffectClass, "Bro.Kodr", Vst::kDistributable, "Fx", "0.4.0", kVstVersionString, BroKodr::Processor::create)
 DEF_CLASS2(INLINE_UID_FROM_FUID(BroKodr::controllerId), PClassInfo::kManyInstances,
-           kVstComponentControllerClass, "Bro.Kodr Controller", 0, "", "0.3.1", kVstVersionString, BroKodr::Controller::create)
+           kVstComponentControllerClass, "Bro.Kodr Controller", 0, "", "0.4.0", kVstVersionString, BroKodr::Controller::create)
 END_FACTORY

@@ -2734,9 +2734,14 @@ External carrier routing, shared app preset JSON, and the WebView2 editor remain
 **5c checkpoint — Windows rack editor preview (0.3.1).** Live leaves the device panel
 empty above 64 parameters, so the full-rack build now has a small native editor on
 Windows that exposes all 22 modules and sends VST3 edit gestures for Live’s Configure
-workflow. No DSP, latency, parameter IDs or state format changes. This is not the
-planned WebView2 editor. Live configuration, audible processing, and recall still need
-to be checked in the user’s DAW.
+workflow. No DSP, latency, parameter IDs or state format changes. The user confirmed
+this build works in Live. This is not the planned WebView2 editor.
+
+**5c checkpoint — shared presets preview (0.4.0).** The Windows native editor can
+load and save a single `.vkpreset` shared with the app. Unsupported chains such as
+duplicate rack slots are rejected without modifying the current rack. DAW state now
+uses app-compatible JSON with an extension for exact host recall; BKV1/BKV2 still
+load. The WebView2 editor and a Live check of the new preset controls remain pending.
 
 **Scope: about 6–10 sessions.** That breaks down as SDK scaffold, parameters and state
 (2–3), Linux validation and render parity (1–2), and the WebView GUI bridge (3–5). The

@@ -2635,16 +2635,21 @@ hardware.**
   renamed packaged `Bro.Kodr.exe` load and smoke-test the bundled addon. The first run
   stopped before compiling because node-gyp 11.5.0 did not recognise Visual Studio 2026.
   The workflow now prepares the x64 MSVC environment and uses node-gyp 12.1.0.
-  [Package rerun](https://github.com/chewwwy/brokodr/actions/runs/46061299638) is pending.
+  The [package and offline IPC gate](https://github.com/chewwwy/brokodr/actions/runs/46230666601)
+  passed at `fbf806b`.
   The separate [MSVC gate](https://github.com/chewwwy/brokodr/actions/runs/46060802318)
   passed parity, device I/O and Host verification and built the probe. Neither gate
   exercises a physical audio device.
 
-**Next:**
-1. Confirm the Windows Electron/NSIS gate on CI.
-2. When the UMC1820 is available, rerun the probe at 44100 Hz: check the granted shared
-   period, exclusive open or fallback, measured loopback round trip, input-2 level and
-   gain, and heavy-FX stability. ASIO remains deferred.
+**5b complete.** The installed Windows app passed the live-input smoke test with
+native WASAPI shared at 44.1 kHz (441-frame device period, 970-frame buffer,
+128-frame DSP block, Channel 2 on both inputs). On the physical UMC1820, the
+30-second heavy-FX probe had a 2.266 ms maximum callback against a 10 ms budget,
+with zero output underruns, capture glitches or input underflows. Exclusive
+opened but capture glitched at 128, 256 and 512 frames; leave it experimental.
+Shared cable loopback measured 75.96 and 76.78 ms (39 clicks each, no xruns).
+The return reached full scale, so ~76–77 ms is provisional, not a clean-level
+or through-FX measurement. ASIO remains deferred.
 
 **5c — VST3 plugin. Added 2026-10-01, your call.** It is a third target built from the
 same C core. The `.exe` stays the product, and the VST3 is the same rack loaded inside a
@@ -2696,9 +2701,18 @@ DAW.
     (shipped with the SDK) and `pluginval` at strictness 5. Then render known WAVs through
     the plugin in an offline host and compare them against the null-driver baseline of the
     same chain. That is a real, end-to-end check on this platform.
-  - **On your machine only:** the Windows `.vst3` loading in Ableton or FL, the WebView2
-    GUI inside a real host window, and real-time behaviour. **MSVC is still completely
-    unmeasured**, and some hosts are known to misbehave with WebView2 plugin windows.
+  - **On your machine:** verify the Windows `.vst3` in Ableton or FL, starting
+    with the generic controls, then the WebView2 window once implemented.
+
+**5c checkpoint — EQ preview.** `packages/vst3` now builds a stereo insert around
+the shared C EQ and chain, with generic controls, host bypass, stepped automation
+at supplied offsets, zero EQ latency and versioned binary preview state. Linux
+passed all 47 Steinberg validator checks, pluginval at strictness 5, and the hosted
+stereo render matched the bare C EQ sample-for-sample. REAPER on Linux scanned
+the effect and accepted an edit through its host parameter API. The x64 Windows
+MinGW preview passed the same Steinberg validator and hosted render under Wine; that does
+not verify Ableton or FL on native Windows. The other 21 modules, shared app preset
+JSON, full-rack latency and custom editor are still pending.
 
 **Scope: about 6–10 sessions.** That breaks down as SDK scaffold, parameters and state
 (2–3), Linux validation and render parity (1–2), and the WebView GUI bridge (3–5). The

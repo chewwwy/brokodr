@@ -65,6 +65,7 @@ void choose(HWND root, int id, int index) {
 } // namespace
 
 void editorSmoke(Steinberg::Vst::IEditController& ctl) {
+    SetEnvironmentVariableW(L"BROKODR_NATIVE_EDITOR", L"1");
     constexpr auto pitch = (BK_FX_PITCH + 1) * 256 + BK_P_PITCH_PITCH;
     constexpr auto pitchOn = (BK_FX_PITCH + 1) * 256 + 255;
     constexpr auto quality = (BK_FX_PITCH + 1) * 256 + BK_P_PITCH_QUALITY;
@@ -154,4 +155,44 @@ void editorSmoke(Steinberg::Vst::IEditController& ctl) {
             !GetWindow(host.hwnd, GW_CHILD), "editor detaches and can reopen cleanly");
     ctl.setComponentHandler(nullptr);
     std::cout << "Windows rack editor: all parameter pages, host gestures, automation refresh and reopen passed\n";
+}
+
+
+void webViewSmoke(Steinberg::Vst::IEditController& ctl) {
+    HostWindow host;
+    require(host.hwnd != nullptr, "create WebView2 test host window");
+    ShowWindow(host.hwnd, SW_SHOWNOACTIVATE);
+    auto view = owned(ctl.createView(ViewType::kEditor));
+    require(bool(view), "create WebView2 test view");
+    const auto attach = [&] {
+        require(view->attached(host.hwnd, kPlatformTypeHWND) == kResultOk, "attach WebView2 rack");
+        const auto child = GetWindow(host.hwnd, GW_CHILD);
+        require(child && IsWindowVisible(child), "WebView2 rack child exists");
+        return child;
+    };
+    const auto detach = [&](HWND child) {
+        require(view->removed() == kResultOk && !IsWindow(child), "detach WebView2 rack");
+    };
+    const auto waitForRack = [&](HWND child) {
+        const auto deadline = GetTickCount64() + 20000;
+        bool ready = false;
+        do {
+            MSG msg{};
+            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            ready = GetPropW(child, L"BroKodrWebViewReady") != nullptr;
+            if (!ready) MsgWaitForMultipleObjects(0, nullptr, FALSE, 25, QS_ALLINPUT);
+        } while (!ready && GetTickCount64() < deadline);
+        require(ready, "WebView2 didn't display the bundled React rack (check Evergreen Runtime)");
+        require(!IsWindowVisible(GetDlgItem(child, 10)), "WebView2 takes over from the fallback controls");
+    };
+    detach(attach()); // close while browser initialization is still pending
+    for (int i = 0; i < 2; ++i) {
+        const auto child = attach();
+        waitForRack(child);
+        detach(child);
+    }
+    std::cout << "WebView2 rack loaded bundled React assets, closed early, and reopened twice\n";
 }

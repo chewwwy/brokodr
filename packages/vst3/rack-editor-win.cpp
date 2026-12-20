@@ -1,4 +1,4 @@
-// Small native test editor; the full WebView2 interface is a separate milestone.
+// Win32 editor and fallback for the optional WebView2 rack.
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -10,6 +10,13 @@
 #include <commdlg.h>
 
 #include "preset-codec.h"
+#ifdef BROKODR_WEBVIEW2
+#include "webview-win.h"
+#include "vendor/json.hpp"
+#include <deque>
+#include <map>
+#include <optional>
+#endif
 
 #include "public.sdk/source/vst/vsteditcontroller.h"
 
@@ -23,6 +30,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace BroKodr {
 namespace {
@@ -114,7 +122,11 @@ public:
             return kResultFalse;
         }
         ShowWindow(root, SW_SHOWNA);
-        return EditorView::attached(parent, type);
+        const auto result = EditorView::attached(parent, type);
+#ifdef BROKODR_WEBVIEW2
+        if (result == kResultOk) startWeb();
+#endif
+        return result;
     }
     tresult PLUGIN_API removed() override {
         closeWindow();
@@ -125,6 +137,9 @@ public:
         // Fixed layout, but accept a host rectangle larger than the requested minimum.
         if (root) SetWindowPos(root, nullptr, 0, 0, requested->getWidth(), requested->getHeight(),
                                SWP_NOZORDER | SWP_NOACTIVATE);
+#ifdef BROKODR_WEBVIEW2
+        if (webView) webView->resize();
+#endif
         return EditorView::onSize(requested);
     }
 
@@ -146,6 +161,10 @@ private:
             case WM_HSCROLL: self->slide(reinterpret_cast<HWND>(lp), LOWORD(wp)); return 0;
             case WM_TIMER:
                 if (wp == refreshTimer) {
+                    const IPtr<RackEditor> keepAlive(self);
+#ifdef BROKODR_WEBVIEW2
+                    if (self->pollWeb()) return 0;
+#endif
                     // Capture can be canceled by a host without a final scroll message.
                     if (self->gesture && GetCapture() != self->gesture->control) self->finishGesture();
                     self->refresh();
@@ -154,6 +173,9 @@ private:
             case WM_NCDESTROY:
                 self->root = nullptr;
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+#ifdef BROKODR_WEBVIEW2
+                self->stopWeb();
+#endif
                 break;
             default: break;
         }
@@ -235,6 +257,9 @@ private:
         return true;
     }
     void closeWindow() {
+#ifdef BROKODR_WEBVIEW2
+        stopWeb();
+#endif
         finishGesture();
         if (root) {
             KillTimer(root, refreshTimer);
@@ -285,6 +310,9 @@ private:
         if (!partOfDrag) controller->endEdit(id);
     }
 #include "preset-dialog-win.inc"
+#ifdef BROKODR_WEBVIEW2
+#include "webview-bridge-win.inc"
+#endif
     void command(unsigned id, unsigned notice) {
         if (!root) return;
         if ((id == loadPresetId || id == savePresetId) && notice == BN_CLICKED) {

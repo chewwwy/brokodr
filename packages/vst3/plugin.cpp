@@ -507,7 +507,7 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 BEGIN_FACTORY_DEF("Bro.Kodr", "https://github.com/chewwwy/brokodr", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(BroKodr::processorId), PClassInfo::kManyInstances,
-           kVstAudioEffectClass, "Bro.Kodr", Vst::kDistributable, "Fx", "0.4.0", kVstVersionString, BroKodr::Processor::create)
+           kVstAudioEffectClass, "Bro.Kodr", Vst::kDistributable, "Fx", BROKODR_VERSION, kVstVersionString, BroKodr::Processor::create)
 DEF_CLASS2(INLINE_UID_FROM_FUID(BroKodr::controllerId), PClassInfo::kManyInstances,
-           kVstComponentControllerClass, "Bro.Kodr Controller", 0, "", "0.4.0", kVstVersionString, BroKodr::Controller::create)
+           kVstComponentControllerClass, "Bro.Kodr Controller", 0, "", BROKODR_VERSION, kVstVersionString, BroKodr::Controller::create)
 END_FACTORY

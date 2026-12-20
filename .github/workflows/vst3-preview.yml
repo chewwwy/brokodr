@@ -8,6 +8,13 @@ on:
       - 'packages/vst3/**'
       - 'packages/native/**'
       - 'packages/web/src/web/audio/param-schema.ts'
+      - 'packages/web/src/web/vst3/**'
+      - 'packages/web/src/web/components/controls.tsx'
+      - 'packages/web/src/web/styles.css'
+      - 'packages/web/vst3.html'
+      - 'packages/web/vite.vst3.config.ts'
+      - 'packages/web/package.json'
+      - 'bun.lock'
       - 'scripts/gen-vst3-params.mjs'
       - 'scripts/verify-vst3-preset.mjs'
       - '.github/workflows/vst3-preview.yml'
@@ -16,6 +23,13 @@ on:
       - 'packages/vst3/**'
       - 'packages/native/**'
       - 'packages/web/src/web/audio/param-schema.ts'
+      - 'packages/web/src/web/vst3/**'
+      - 'packages/web/src/web/components/controls.tsx'
+      - 'packages/web/src/web/styles.css'
+      - 'packages/web/vst3.html'
+      - 'packages/web/vite.vst3.config.ts'
+      - 'packages/web/package.json'
+      - 'bun.lock'
       - 'scripts/gen-vst3-params.mjs'
       - 'scripts/verify-vst3-preset.mjs'
       - '.github/workflows/vst3-preview.yml'
@@ -42,13 +56,25 @@ jobs:
           if ((git -C vst3sdk rev-parse HEAD) -ne '9fad9770f2ae8542ab1a548a68c1ad1ac690abe0') { throw 'Unexpected SDK revision' }
       - name: Check generated parameter metadata
         run: bun scripts/gen-vst3-params.mjs --check
+      - name: Build offline React rack
+        run: |
+          bun install --frozen-lockfile --filter '@template/web'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun run --cwd packages/web vite build --config vite.vst3.config.ts
+      - name: Fetch pinned WebView2 SDK
+        run: |
+          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg' -OutFile webview2.zip
+          if ((Get-FileHash webview2.zip -Algorithm SHA256).Hash -ne 'ef128016dd1e51c59178c827ed5b8aa3322c57afa8675d930f8109505542ad74') { throw 'Unexpected WebView2 SDK archive' }
+          Expand-Archive webview2.zip -DestinationPath webview2-sdk
       - name: Build Windows x64 bundle
         run: |
-          cmake -S packages/vst3 -B vst3-build -G 'Ninja Multi-Config' -DCMAKE_CONFIGURATION_TYPES=Release "-DVST3_SDK_ROOT=$PWD/vst3sdk" -DSMTG_CREATE_BUNDLE_FOR_WINDOWS=ON -DSMTG_CREATE_MODULE_INFO=ON -DSMTG_RUN_VST_VALIDATOR=ON
+          cmake -S packages/vst3 -B vst3-build -G 'Ninja Multi-Config' -DCMAKE_CONFIGURATION_TYPES=Release "-DVST3_SDK_ROOT=$PWD/vst3sdk" -DSMTG_CREATE_BUNDLE_FOR_WINDOWS=ON -DSMTG_CREATE_MODULE_INFO=ON -DSMTG_RUN_VST_VALIDATOR=ON "-DBROKODR_WEBVIEW2_SDK=$PWD/webview2-sdk" "-DBROKODR_WEBVIEW_DIST=$PWD/packages/web/dist-vst3"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build vst3-build --config Release --parallel 4
       - name: Validate the editor and render through the hosted VST3
         run: ctest --test-dir vst3-build -C Release --output-on-failure
+      - name: Smoke test the WebView2 editor on Windows
+        run: ./vst3-build/Release/brokodr_vst3_smoke.exe vst3-build/VST3/Release/Bro.Kodr.vst3 --webview
       - name: Round-trip app preset JSON through the VST3
         run: |
           bun scripts/verify-vst3-preset.mjs write vst3-build/app-test.vkpreset
@@ -61,13 +87,15 @@ jobs:
           $dir = 'vst3-build/VST3/Release'
           if (!(Test-Path "$dir/Bro.Kodr.vst3/Contents/x86_64-win/Bro.Kodr.vst3")) { throw 'Missing x64 plugin' }
           if (!(Test-Path "$dir/Bro.Kodr.vst3/Contents/Resources/moduleinfo.json")) { throw 'Missing module info' }
+          if (!(Test-Path "$dir/Bro.Kodr.vst3/Contents/x86_64-win/WebView2Loader.dll")) { throw 'Missing WebView2 loader' }
+          if (!(Test-Path "$dir/Bro.Kodr.vst3/Contents/Resources/webview/vst3.html")) { throw 'Missing WebView2 UI' }
           Copy-Item vst3sdk/LICENSE.txt "$dir/Steinberg-SDK-LICENSE.txt"
           Copy-Item packages/vst3/vendor/Json-LICENSE.txt "$dir/Json-LICENSE.txt"
           Copy-Item packages/vst3/README.md "$dir/README.md"
-          Compress-Archive -Path "$dir/Bro.Kodr.vst3", "$dir/Steinberg-SDK-LICENSE.txt", "$dir/Json-LICENSE.txt", "$dir/README.md" -DestinationPath Bro.Kodr-VST3-full-rack-preview-win-x64.zip
+          Compress-Archive -Path "$dir/Bro.Kodr.vst3", "$dir/Steinberg-SDK-LICENSE.txt", "$dir/Json-LICENSE.txt", "$dir/README.md" -DestinationPath Bro.Kodr-VST3-0.5.0-win-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: brokodr-vst3-full-rack-preview-win-x64
-          path: Bro.Kodr-VST3-full-rack-preview-win-x64.zip
+          name: brokodr-vst3-0.5.0-win-x64
+          path: Bro.Kodr-VST3-0.5.0-win-x64.zip
           if-no-files-found: error
           retention-days: 30

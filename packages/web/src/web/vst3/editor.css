@@ -1,0 +1,39 @@
+.vst3-rack { height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 9px; padding: 12px; color-scheme: dark; }
+.vst3-header { display: flex; align-items: center; justify-content: space-between; padding: 2px 3px; gap: 10px; min-width: 0; }
+.vst3-lockup strong { font: 700 29px/.98 var(--font-display); letter-spacing: -.055em; }
+.vst3-lockup strong span { color: var(--vk-amber); }
+.vst3-lockup .vk-label { margin-top: 5px; }
+.vst3-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+.vst3-actions button { min-height: 29px; white-space: nowrap; }
+.vst3-native { color: var(--vk-text-mid); }
+.vst3-signal { min-width: 0; border: 1px solid var(--vk-line); border-radius: 3px; background: var(--vk-panel-lo); padding: 7px 8px 4px; }
+.vst3-signal-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; }
+.vst3-signal-label .vk-mono { color: var(--vk-cyan); font-size: 10px; }
+.vst3-rail { display: flex; align-items: stretch; gap: 4px; overflow-x: auto; padding: 2px 1px 5px; }
+.vst3-io { align-self: center; padding-inline: 4px; color: var(--vk-cyan); font: 600 10px var(--font-mono); }
+.vst3-slot { flex: 0 0 68px; border: 1px solid var(--vk-line); border-radius: 2px; min-height: 41px; padding: 4px 5px; text-align: left; background: var(--vk-panel); color: var(--vk-text-mid); cursor: pointer; }
+.vst3-slot span { display: flex; align-items: center; justify-content: space-between; font-size: 9px; }
+.vst3-slot strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 10px var(--font-display); text-transform: uppercase; }
+.vst3-slot[data-selected="true"] { border-color: var(--vk-amber); color: var(--vk-text); background: #252218; }
+.vst3-slot[data-enabled="true"] strong { color: var(--vk-text); }
+.vst3-inspector { min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+.vst3-module-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--vk-line-hi); padding: 7px 12px 6px; background: linear-gradient(var(--vk-panel-hi), var(--vk-panel)); }
+.vst3-module-name { min-width: 0; }
+.vst3-module-name .vk-label { color: var(--vk-cyan); }
+.vst3-module-name h1 { margin: 2px 0 1px; font: 700 20px/1.05 var(--font-display); }
+.vst3-module-name p { font-size: 11px; color: var(--vk-text-mid); margin: 4px 0 0; }
+.vst3-module-tools { display: flex; align-items: center; gap: 8px; }
+.vst3-reorder > div { display: flex; gap: 3px; }
+.vst3-reorder button { min-width: 27px; }
+.vst3-rack button:disabled { opacity: .42; cursor: default; }
+.vst3-toggle { min-width: 79px; }
+.vst3-toggle button { min-height: 26px; }
+.vst3-fields { overflow: auto; min-height: 0; display: flex; flex-wrap: wrap; align-content: start; align-items: stretch; gap: 10px 8px; padding: 9px 10px 12px; }
+.vst3-group { min-width: 0; margin: 0; padding: 4px 5px 6px; border: 1px solid var(--vk-line); border-radius: 3px; background: var(--vk-panel-lo); max-width: 100%; }
+.vst3-group legend { padding-inline: 4px; }
+.vst3-group > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 3px; }
+.vst3-select { min-width: 88px; padding: 0 4px; }
+.vst3-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--vk-text-mid); font-size: 10px; }
+.vst3-rack :focus-visible { outline: 2px solid var(--vk-cyan); outline-offset: 1px; }
+.vst3-wait { display: grid; height: 100%; place-items: center; color: var(--vk-text-mid); }
+@media (max-width: 480px) { .vst3-rack { padding: 7px; gap: 6px; } .vst3-module-name p { display: none; } .vst3-actions button { padding-inline: 4px; } .vst3-header .vk-label { display: none; } }

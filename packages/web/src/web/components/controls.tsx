@@ -34,8 +34,8 @@ interface DragOpts {
  * leaving the element, which matters for a 44px knob with a 170px throw.
  */
 function useVerticalDrag({ onDelta, onStart, onEnd }: DragOpts) {
-  const last = useRef(0);
-  const active = useRef(false);
+  const cleanup = useRef<(() => void) | null>(null);
+  useEffect(() => () => cleanup.current?.(), []);
 
   return useCallback(
     (e: React.PointerEvent) => {
@@ -43,26 +43,35 @@ function useVerticalDrag({ onDelta, onStart, onEnd }: DragOpts) {
       e.preventDefault();
       e.stopPropagation();
       const el = e.currentTarget as HTMLElement;
-      el.setPointerCapture(e.pointerId);
-      last.current = e.clientY;
-      active.current = true;
+      const pointer = e.pointerId;
+      cleanup.current?.();
+      el.setPointerCapture(pointer);
+      let last = e.clientY;
       onStart?.();
 
       const move = (ev: PointerEvent) => {
-        if (!active.current) return;
-        const dy = last.current - ev.clientY;
-        last.current = ev.clientY;
+        if (ev.pointerId !== pointer) return;
+        const dy = last - ev.clientY;
+        last = ev.clientY;
         onDelta(dy / DRAG_RANGE, ev.shiftKey);
       };
-      const up = () => {
-        active.current = false;
-        el.releasePointerCapture?.(e.pointerId);
+      const finish = () => {
+        cleanup.current = null;
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", up);
+        window.removeEventListener("blur", finish);
+        el.removeEventListener("lostpointercapture", up);
+        if (el.hasPointerCapture(pointer)) el.releasePointerCapture(pointer);
         onEnd?.();
       };
+      const up = (ev: PointerEvent) => { if (ev.pointerId === pointer) finish(); };
+      cleanup.current = finish;
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", up);
+      window.addEventListener("blur", finish);
+      el.addEventListener("lostpointercapture", up);
     },
     [onDelta, onStart, onEnd],
   );
@@ -74,6 +83,8 @@ export interface KnobProps {
   def: ParamDef;
   value: number;
   onChange: (v: number) => void;
+  onGestureStart?: () => void;
+  onGestureEnd?: () => void;
   /** Draw the arc from 12 o'clock instead of from the minimum. */
   bipolar?: boolean;
   size?: number;
@@ -101,6 +112,8 @@ export function Knob({
   def,
   value,
   onChange,
+  onGestureStart,
+  onGestureEnd,
   bipolar,
   size = 42,
   mapped,
@@ -126,8 +139,17 @@ export function Knob({
     [def, onChange],
   );
 
+  const dragNorm = useRef(norm);
   const onDown = useVerticalDrag({
-    onDelta: (d, fine) => apply(normRef.current + d * (fine ? FINE_FACTOR : 1)),
+    onDelta: (d, fine) => {
+      dragNorm.current = Math.max(0, Math.min(1, dragNorm.current + d * (fine ? FINE_FACTOR : 1)));
+      apply(dragNorm.current);
+    },
+    onStart: () => {
+      dragNorm.current = normRef.current;
+      onGestureStart?.();
+    },
+    onEnd: onGestureEnd,
   });
 
   const onWheel = useCallback(
@@ -185,6 +207,23 @@ export function Knob({
         onWheel={onWheel}
         onDoubleClick={() => onChange(def.def)}
         onContextMenu={onContextMenu}
+        role="slider"
+        tabIndex={0}
+        aria-label={def.label}
+        aria-valuemin={def.min}
+        aria-valuemax={def.max}
+        aria-valuenow={value}
+        aria-valuetext={formatParam(def, value)}
+        onKeyDown={(e) => {
+          const direction = e.key === "ArrowUp" || e.key === "ArrowRight" ? 1 :
+            e.key === "ArrowDown" || e.key === "ArrowLeft" ? -1 : 0;
+          if (!direction && e.key !== "Home" && e.key !== "End") return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (!direction) apply(e.key === "Home" ? 0 : 1);
+          else if (def.step) onChange(clampParam(def, value + direction * def.step));
+          else apply(normRef.current + direction * (e.shiftKey ? 0.002 : 0.02));
+        }}
         title={`${def.label} — drag to adjust, Shift = fine, double-click = ${formatParam(def, def.def)}`}
       >
         {skin === "metal" ? (

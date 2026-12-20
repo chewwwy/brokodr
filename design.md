@@ -380,3 +380,12 @@ and collapsed. Its engraved nameplate was the last piece of the original one-off
 treatment, and it left the vocoder as the only module in the chain with no colour box — the
 one module you could not place by category at a glance. The plate keeps `overflow-hidden` so
 the square header clips to the 10px radius.
+
+## Windows VST3 rack
+
+The 680 × 500 plug-in view uses the dark hardware palette and shared knobs, but trades
+the standalone app’s multi-panel layout for a compact horizontal signal strip and one
+module inspector. Show enable, dry/wet, and order beside the module title and keep rack
+bypass separate in the footer. Keep identity and preset buttons in the fixed header;
+scroll the signal strip and the inspector independently. No decorative meters or live
+activity indicators without DAW data.

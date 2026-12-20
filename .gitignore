@@ -5,6 +5,7 @@ node_modules
 out
 dist
 dist-electron
+dist-vst3
 release
 web-build
 *.tgz

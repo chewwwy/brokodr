@@ -2741,7 +2741,14 @@ this build works in Live. This is not the planned WebView2 editor.
 load and save a single `.vkpreset` shared with the app. Unsupported chains such as
 duplicate rack slots are rejected without modifying the current rack. DAW state now
 uses app-compatible JSON with an extension for exact host recall; BKV1/BKV2 still
-load. The WebView2 editor and a Live check of the new preset controls remain pending.
+load. A Live check of the new preset controls remains pending.
+
+**5c checkpoint — WebView2 rack preview (0.5.0).** The Windows x64 VST3 opens a
+bundled offline React rack with a signal-order strip, all 22 module controls, preset
+buttons, and a Classic view fallback. It reuses the web schema and hardware controls
+but not the app audio engine. The DAW still owns processing and automation. Parameter
+IDs, DSP, fixed latency and the 0.4.0 state format are unchanged. Evergreen WebView2
+is required for the new view. Ableton Live verification is still pending.
 
 **Scope: about 6–10 sessions.** That breaks down as SDK scaffold, parameters and state
 (2–3), Linux validation and render parity (1–2), and the WebView GUI bridge (3–5). The

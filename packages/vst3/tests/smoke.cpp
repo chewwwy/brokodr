@@ -24,6 +24,7 @@
 
 #ifdef _WIN32
 void editorSmoke(Steinberg::Vst::IEditController&);
+void webViewSmoke(Steinberg::Vst::IEditController&);
 #endif
 
 using namespace Steinberg;
@@ -449,7 +450,8 @@ void latencySmoke(const PlugProvider::PluginFactory& factory, const PlugProvider
 
 int main(int argc, char** argv) {
     try {
-        require(argc == 2 || argc == 4, "supply path to Bro.Kodr.vst3 [app-preset-in vst3-state-out]");
+        const bool webView = argc == 3 && std::string(argv[2]) == "--webview";
+        require(argc == 2 || argc == 4 || webView, "supply path to Bro.Kodr.vst3 [--webview | app-preset-in vst3-state-out]");
         HostApplication host;
         PluginContextFactory::instance().setPluginContext(&host);
         std::string error;
@@ -463,6 +465,17 @@ int main(int argc, char** argv) {
                 return 0;
             }
             PlugProvider plug(module->getFactory(), info);
+            if (webView) {
+#ifdef _WIN32
+                require(plug.initialize(), "initialize WebView2 test plugin");
+                auto controller = plug.getControllerPtr();
+                require(bool(controller), "load WebView2 test controller");
+                webViewSmoke(*controller);
+                return 0;
+#else
+                throw std::runtime_error("WebView2 smoke requires Windows x64 and the Evergreen Runtime");
+#endif
+            }
             run(plug);
             rackSmoke(module->getFactory(), info);
             latencySmoke(module->getFactory(), info);
